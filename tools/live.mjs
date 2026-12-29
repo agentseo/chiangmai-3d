@@ -15,7 +15,7 @@ try {
   for (const lang of ['ru', 'en', 'th']) {
     const t = Date.now(); await p.goto(`${url}/?lang=${lang}`, { timeout: 45000 }); await p.waitForSelector('body.ready', { timeout: 45000 })
     ok(`${lang}: город загрузился за ${((Date.now() - t) / 1000).toFixed(1)} с, lang=${await p.evaluate(() => document.documentElement.lang)}`, (await p.evaluate(() => document.documentElement.lang)) === lang)
-    if (lang === 'ru') { await wait(3000); if (shot) await p.screenshot({ path: shot, type: 'jpeg', quality: 88 }) }
+    if (lang === 'ru') { await wait(5000); ok('мини-карта нарисована', await p.evaluate(() => { const c = document.querySelector('#mini canvas'); return c.getContext('2d').getImageData(c.width >> 2, c.height >> 1, 1, 1).data[3] > 0 })); if (shot) await p.screenshot({ path: shot, type: 'jpeg', quality: 88 }) }
   }
   const n = await p.evaluate(() => new Promise((q) => { let k = 0; const t = performance.now(), f = () => { k++; performance.now() - t < 4000 ? requestAnimationFrame(f) : q(k / 4) }; f() }))
   ok(`кадров в секунду: ${n.toFixed(0)}`, n > 30)

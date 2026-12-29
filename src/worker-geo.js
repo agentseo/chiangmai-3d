@@ -650,6 +650,7 @@ async function buildMapTiers(msg) {
   c.globalAlpha = 1
   c.fillStyle = '#6b5545'; c.beginPath()
   for (let i = 0; i < nb; i++) {
+    if (i % 500 === 499) { c.fill(); c.beginPath() } // порциями: один контур на все дома заливался 18 с, и мини-карта стояла пустой
     const s0 = bOff[i], s1 = bOff[i + 1]
     c.moveTo(bCoords[s0] / 10, bCoords[s0 + 1] / 10)
     for (let j = s0 + 2; j < s1; j += 2) c.lineTo(bCoords[j] / 10, bCoords[j + 1] / 10)
