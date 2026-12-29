@@ -22,7 +22,7 @@ const K = [
   [/gas_station|fueling/, 'Petrol station', 'ปั๊มน้ำมัน', 'Заправка'],
   [/bank|financial|^atm$/, 'Bank or finance', 'ธนาคารหรือการเงิน', 'Банк или финансы'],
   [/school|education|learning|college|campus|tutoring/, 'School or courses', 'สถานศึกษา', 'Учёба или курсы'],
-  [/^gym$|fitness|sport|skat|swimming|golf|recreation/, 'Sport', 'กีฬาและฟิตเนส', 'Спорт'],
+  [/^gym$|fitness|(^|_)sport|skat|swimming|golf|recreation/, 'Sport', 'กีฬาและฟิตเนส', 'Спорт'],
   [/travel|transportation|transit|train_station|airport/, 'Travel and transport', 'การเดินทางและขนส่ง', 'Поездки и транспорт'],
   [/museum|gallery|theat|arts_and|cultural|cinema|movie|street_art|arcade|amusement/, 'Culture and leisure', 'ศิลปะและความบันเทิง', 'Культура и отдых'],
   [/library/, 'Library', 'ห้องสมุด', 'Библиотека'],

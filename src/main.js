@@ -205,20 +205,23 @@ async function start() {
   for (const b of document.querySelectorAll('[data-weather]')) { const set = () => { b.title = t(b.dataset.weather); b.setAttribute('aria-label', b.title) }; set(); onLang(set); b.onclick = () => { setWeather(b.dataset.weather); toast(t(b.dataset.weather)) } }
   // ── Время суток ──
   const setHour = (h) => { hour = h; air.set(h); r.shadowMap.needsUpdate = true; need = 3; const m = Math.round(h * 60), t = `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; $('#clock').textContent = $('#clock2').textContent = t; $('#time').value = h; $('#time').setAttribute('aria-valuetext', t) }
-  $('#time').addEventListener('input', (e) => setHour(+e.target.value)); for (const b of document.querySelectorAll('[data-hour]')) b.onclick = () => setHour(+b.dataset.hour)
+  $('#time').addEventListener('input', (e) => pickHour(+e.target.value)); for (const b of document.querySelectorAll('[data-hour]')) b.onclick = () => pickHour(+b.dataset.hour)
   // Телефон: панели спрятаны за двумя кнопками, открыта не больше чем одна
-  const small = matchMedia('(max-width:760px),(max-height:520px)'), sheet = (n) => { for (const k of ['mtop', 'mdock']) { const v = k === n && !cls.contains(k); cls.toggle(k, v); $('#' + k).setAttribute('aria-expanded', v) } }
+  const small = matchMedia('(max-width:760px),(max-height:520px)'), sheet = (n) => { for (const k of ['mtop', 'mdock']) { const v = k === n && !cls.contains(k); cls.toggle(k, v); $('#' + k).setAttribute('aria-expanded', v) } if (small.matches && !cls.contains('mtop')) { $('#found').hidden = true; $('#q').blur() } }
   $('#mtop').onclick = () => sheet('mtop'); $('#mdock').onclick = () => sheet('mdock'); canvas.addEventListener('pointerdown', () => sheet('')); $('#dock').addEventListener('click', (e) => e.target.closest('#spots button') && sheet('')); $('#modes').addEventListener('click', (e) => e.target.closest('button') && !e.target.closest('#names,#sound,#lant') && sheet(''))
   canvas.addEventListener('pointerup', (e) => e.pointerType !== 'mouse' && cls.add('once'))
   $('#walk').onclick = () => { ctl.setMode(ctl.mode === 'fly' ? 'walk' : 'fly'); ctl.lock() }; $('#tour').onclick = () => (ctl.tour ? stopTour() : ctl.startTour())
   // ── Новый год: десять секунд до полуночи, потом салют, пока режим включён ──
   const ticker = (s, big) => { const e = $('#count'); e.textContent = s; e.className = big ? 'big' : ''; e.hidden = !s }
   const PARTY = { en: 'Chiang Mai Countdown', th: 'เคาท์ดาวน์เชียงใหม่', ru: 'Новый год в Чиангмае', x: 1833, z: 73, facts: NEWYEAR }
-  const setParty = (v, fly = true) => {
+  // Час выбрал человек: начатый отсчёт до полуночи отменяется
+  const pickHour = (h) => { if (ny.on) { ny.skip(); clearTimeout(partyT); ticker('') } setHour(h) }
+  // back: праздник из ссылки. Место и час там уже заданы; отсчёт нужен, только если ссылку сняли до полуночи
+  const setParty = (v, back = false) => {
     $('#ny').setAttribute('aria-pressed', v); clearTimeout(partyT); ticker(''); air.party = v
     if (!v) { ny.stop(); setHour(hour); if (shown === PARTY) hideCard(); return }
-    setHour(23.99); if (fly) { stopTour(); go([1874, 13, 268], [1838, 40, 70]); if (!small.matches) card(PARTY) }
-    ny.start(fly ? 12 : 0, { onTick: (n) => ticker(String(n), true), onMidnight: () => { setHour(0); ticker(t('happy').replace('{y}', cur() === 'th' ? ny.year + 543 : ny.year)); partyT = setTimeout(() => ticker(''), 7000) } })
+    const count = !back || hour > 23.9; if (count) setHour(23.99); else if (qs.get('hour') === null) setHour(0); if (!back) { stopTour(); go([1874, 13, 268], [1838, 40, 70]); if (!small.matches) card(PARTY) }
+    ny.start(count ? 12 : 0, { onTick: (n) => ticker(String(n), true), onMidnight: () => { setHour(0); ticker(t('happy').replace('{y}', cur() === 'th' ? ny.year + 543 : ny.year)); partyT = setTimeout(() => ticker(''), 7000) } })
   }
   let partyT = 0; $('#ny').onclick = () => setParty(!ny.on)
   $('#lant').onclick = () => { sl.visible = !sl.visible; sl.material.uniforms.on.value = sl.visible ? 1 : 0; $('#lant').setAttribute('aria-pressed', sl.visible) }
@@ -278,7 +281,7 @@ async function start() {
   function openMap(v) { if (v === plan.open) return; if (v) { wasLocked = ctl.locked; ctl.paused = true; ctl.stopTour(); ctl.unlock(); pad.x = pad.y = 0; pad.id = null } plan.show(v); cls.toggle('mapped', v); if (!v) { ctl.paused = false; canvas.focus({ preventScroll: true }); need = 2; if (wasLocked) ctl.lock() } }
   for (const e of document.querySelectorAll('#top,#dock,#card,#marks')) { e.addEventListener('click', (v) => { if (v.detail && v.target.closest('button') && !$('#src').open && !$('#log').open) canvas.focus({ preventScroll: true }) }); e.addEventListener('pointerup', (v) => v.target.type === 'range' && setTimeout(() => canvas.focus({ preventScroll: true }))) }
   $('#mini').onclick = () => openMap(true); $('#map button').onclick = () => openMap(false)
-  addEventListener('keydown', (e) => { if ($('#src').open || $('#log').open || e.ctrlKey || e.altKey || e.metaKey) return; const typed = document.activeElement?.tagName === 'INPUT' && document.activeElement.type === 'search'; const f = document.activeElement, game = plan.open || ctl.locked || !f || f === document.body || f === canvas; if (e.code === 'Tab' && !e.shiftKey && game) { e.preventDefault(); if (!e.repeat) openMap(!plan.open); return } if (typed) return; if (e.code === 'KeyM' && !e.repeat) openMap(!plan.open); else if (e.code === 'Escape' && plan.open) { wasLocked = false; openMap(false) } else if (/^(Digit[123]|KeyN)$/.test(e.code) && !plan.open) { const [h, n] = { 1: [11, 'day'], 2: [17.35, 'sunset'], 3: [20, 'evening'], N: [1, 'night'] }[e.code.at(-1)]; setHour(h); toast(t(n)) } else if (e.code === 'Digit4' && !plan.open && !e.repeat) { const n = WEATHER[(WEATHER.indexOf(sky_.name) + 1) % WEATHER.length]; setWeather(n); toast(t(n)) } })
+  addEventListener('keydown', (e) => { if ($('#src').open || $('#log').open || e.ctrlKey || e.altKey || e.metaKey) return; const typed = document.activeElement?.tagName === 'INPUT' && document.activeElement.type === 'search'; const f = document.activeElement, game = plan.open || ctl.locked || !f || f === document.body || f === canvas; if (e.code === 'Tab' && !e.shiftKey && game) { e.preventDefault(); if (!e.repeat) openMap(!plan.open); return } if (typed) return; if (e.code === 'KeyM' && !e.repeat) openMap(!plan.open); else if (e.code === 'Escape' && plan.open) { wasLocked = false; openMap(false) } else if (/^(Digit[123]|KeyN)$/.test(e.code) && !plan.open) { const [h, n] = { 1: [11, 'day'], 2: [17.35, 'sunset'], 3: [20, 'evening'], N: [1, 'night'] }[e.code.at(-1)]; pickHour(h); toast(t(n)) } else if (e.code === 'Digit4' && !plan.open && !e.repeat) { const n = WEATHER[(WEATHER.indexOf(sky_.name) + 1) % WEATHER.length]; setWeather(n); toast(t(n)) } })
   // Подписи главных мест (не пересчитываем DOM, если камера не двигалась)
   const marks = all.filter((p) => p.rank >= 1.5 && !/^(Mueang )?Chiang Mai( Province| City)?$|Food Stalls|Market$|Festival/.test(p.en)).map((p) => { const b = document.createElement('button'); b.className = 'mark'; const set = () => (b.textContent = nameOf(p)); set(); onLang(set); b.onclick = () => pick(p); b.style.display = 'none'; $('#marks').append(b); return { p, b, on: false, tx: '' } }), v3 = new T.Vector3()
   const nearM = marks.map((m) => [0, m]), busyM = []
@@ -338,7 +341,7 @@ async function start() {
     if (need > 0) need--
   }
   const pe = $('#pad'); pe.addEventListener('pointerdown', (e) => { ctl.cancel(); pad.id = e.pointerId; pe.setPointerCapture(e.pointerId); e.preventDefault() }); pe.addEventListener('pointermove', (e) => { if (pad.id !== e.pointerId || !pe.hasPointerCapture(e.pointerId)) return; const b = pe.getBoundingClientRect(); pad.x = Math.max(-1, Math.min(1, (e.clientX - b.left - b.width / 2) / 40)); pad.y = Math.max(-1, Math.min(1, (e.clientY - b.top - b.height / 2) / 40)) }); for (const k of ['pointerup', 'pointercancel']) pe.addEventListener(k, (e) => { if (e.pointerId === pad.id) pad.x = pad.y = 0 })
-  ctl.look([1010, 105, 330], [430, 0, -40]); setHour(hour); if (qs.get('newyear') === '1') setParty(true, !qs.get('at')); if (WEATHER.includes(qs.get('weather'))) setWeather(qs.get('weather'), true)
+  ctl.look([1010, 105, 330], [430, 0, -40]); setHour(hour); if (qs.get('newyear') === '1') setParty(true, !!qs.get('at')); if (WEATHER.includes(qs.get('weather'))) setWeather(qs.get('weather'), true)
   openLink()
   // Выставляем начальную видимость и порционно компилируем только шейдеры первого кадра; остальное и VBO — фоном после body.ready
   focus(cam.position, 1, true, cam)

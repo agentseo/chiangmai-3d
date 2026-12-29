@@ -98,7 +98,10 @@ void main(){int i=int(info.x+.5);vec4 a=A[i],b=B[i];float t=now-a.w,kind=b.y;vec
     on: false, year, get fired() { return api.count }, count: 0, crew, gate, hub, ends, get state() { return ac?.state || 'none' }, strikes: 0, sites: SITES, A,
     // left: сколько секунд до полуночи; onTick(10…1), onMidnight()
     start(left, hooks = {}) { api.on = group.visible = true; api.left = left; api.hooks = hooks; api.said = 99; api.strikes = 0; api.count = 0; rest = 0; since = 0; for (const s of SITES) s.next = 0.2 + rnd() * 0.6; for (const a of A) a.w = -99; for (const e of E) e.w = -99 },
-    stop() { api.on = group.visible = false; api.quiet() },
+    // Отменить отсчёт: салют идёт сразу, если на улице темно
+    skip() { api.left = 0 },
+    // Контекст закрываем целиком: в приостановленном остались бы хлопки прошлого салюта
+    stop() { api.on = group.visible = false; wanted = false; ac?.close(); ac = null },
     quiet() { wanted = false; if (ac?.state === 'running') ac.suspend() },
     update(dt, cam, sound) {
       if (!api.on) return
@@ -110,7 +113,7 @@ void main(){int i=int(info.x+.5);vec4 a=A[i],b=B[i];float t=now-a.w,kind=b.y;vec
         const pace = (since < 60 ? 1 : 2.1) * (calm ? 2.5 : 1)
         if (U.night.value > 0.5) for (const s of SITES) { s.next -= dt; if (s.next > 0) continue; const volley = !calm && rnd() < 0.14 ? 3 : 1; s.next = s.gap * pace * (0.5 + rnd() * 1.1) * volley; const hue = (rnd() * 7) | 0; for (let v = 0; v < volley; v++) launch(s, cam, volley > 1 ? hue : -1, v * 0.18, volley > 1 ? (v - 1) * s.sx : null) }
         // Девять ударов гонга: начинаются в полночь у ближайшего храма, если мы рядом
-        if (api.strikes < 9 && ac?.state === 'running') { const d = Math.min(...GONGS.map((q) => Math.hypot(q[0] - cam.position.x, cam.position.y - 2, q[1] - cam.position.z))); rest -= dt; if (d < 260 && rest <= 0) { rest = 4; api.strikes++; gong(0.5 / (1 + (d / 90) ** 1.6)) } }
+        if (api.strikes < 9 && U.night.value > 0.5 && ac?.state === 'running') { const d = Math.min(...GONGS.map((q) => Math.hypot(q[0] - cam.position.x, cam.position.y - 2, q[1] - cam.position.z))); rest -= dt; if (d < 260 && rest <= 0) { rest = 4; api.strikes++; gong(0.5 / (1 + (d / 90) ** 1.6)) } }
       }
       // Толпа видна только вблизи
       const e = cam.position, near = (x, z) => Math.hypot(x - e.x, e.y, z - e.z) < 190; for (const m of folk) m.count = 0
@@ -131,7 +134,7 @@ void main(){int i=int(info.x+.5);vec4 a=A[i],b=B[i];float t=now-a.w,kind=b.y;vec
 export const NEWYEAR = [
   ['The city party of 29–31 December 2026 is on Nawarat Bridge: a show on the water, fireworks over the Ping and Lanna bands, free for everyone.', 'งานเคาท์ดาวน์ของเมืองวันที่ 29–31 ธันวาคม 2569 อยู่ที่สะพานนวรัฐ มีการแสดงทางน้ำ พลุเหนือแม่น้ำปิง และดนตรีล้านนา เข้าชมฟรี', 'Городской праздник 29–31 декабря 2026 года идёт у моста Наварат: шоу на воде, салют над Пингом и ланнская музыка. Вход свободный.'],
   ['A victory gate made of light stands across the bridge, with flowing Lanna clouds and four guardian beasts called mom. The gate here is our own simplified version.', 'บนสะพานมีประตูชัยล้านนาประดับไฟ ลายเมฆไหล และตัวมอมเฝ้าทั้งสี่ทิศ ประตูในเมืองจำลองนี้เป็นแบบย่อที่เราทำขึ้นเอง', 'Поперёк моста стоят ворота победы из света: ланнские облака и четыре зверя-сторожа, их зовут «мом». Здесь ворота упрощённые, наши.'],
-  ['For the party the real bridge closes to cars from 4 pm until 3 am. Our drivers have not heard about it.', 'ช่วงงานสะพานจริงปิดไม่ให้รถผ่านตั้งแต่ 16.00 ถึง 03.00 น. แต่คนขับในเมืองนี้ยังไม่รู้ข่าว', 'Настоящий мост на праздник закрывают для машин с 16:00 до 3:00. Наши водители об этом не слышали.'],
+  ['For the party the real bridge closes to cars at 4 pm: until 2 am on the first two nights and until 3 am on New Year’s Eve. Our drivers have not heard about it.', 'ช่วงงานสะพานจริงปิดไม่ให้รถผ่านตั้งแต่ 16.00 น. วันที่ 29–30 ปิดถึง 02.00 น. วันที่ 31 ปิดถึง 03.00 น. แต่คนขับในเมืองนี้ยังไม่รู้ข่าว', 'Настоящий мост закрывают для машин с 16:00: 29 и 30 декабря до 2:00, а 31-го до 3:00. Наши водители об этом не слышали.'],
   ['Nimman has its own fireworks: One Nimman promises more than 1,400 shots, and Think Park opposite Maya counts down too. Fly over and look.', 'ฝั่งนิมมานก็มีพลุ วันนิมมานบอกว่าจะจุดกว่า 1,400 นัด และธิงค์พาร์คตรงข้ามเมญ่าก็มีเคาท์ดาวน์ ลองบินไปดู', 'На Ниммане свои салюты: One Nimman обещает больше 1400 залпов, отсчёт идёт и в Think Park напротив Maya. Слетай посмотреть.'],
-  ['Others meet the year in silence. Seven royal temples chant across midnight, then the gong is struck nine times. Listen at Wat Chedi Luang, Phra Singh, Suan Dok or Chet Yot.', 'บางคนต้อนรับปีใหม่อย่างสงบ พระอารามหลวงเจ็ดแห่งสวดมนต์ข้ามปี แล้วตีฆ้องเก้าครั้งตอนเที่ยงคืน ลองไปฟังที่วัดเจดีย์หลวง วัดพระสิงห์ วัดสวนดอก หรือวัดเจ็ดยอด', 'Другие встречают год в тишине: семь королевских храмов читают молитвы через полночь, а потом девять раз бьют в гонг. Послушай у Чеди Луанг, Пхра Синг, Суан Док или Чет Йот.'],
+  ['Others meet the year in silence. Seven royal temples chant across midnight, then a gong or a flat bell is struck nine times. Listen at Wat Chedi Luang, Phra Singh, Suan Dok or Chet Yot.', 'บางคนต้อนรับปีใหม่อย่างสงบ พระอารามหลวงเจ็ดแห่งสวดมนต์ข้ามปี แล้วตีฆ้องหรือกังสดาลเก้าครั้งตอนเที่ยงคืน ลองไปฟังที่วัดเจดีย์หลวง วัดพระสิงห์ วัดสวนดอก หรือวัดเจ็ดยอด', 'Другие встречают год в тишине: семь королевских храмов читают молитвы через полночь, а потом девять раз бьют в гонг или плоский колокол. Послушай у Чеди Луанг, Пхра Синг, Суан Док или Чет Йот.'],
 ]
