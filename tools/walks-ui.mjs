@@ -1,13 +1,20 @@
-// Экскурсии в настоящем браузере: node tools/walks-ui.mjs [адрес] [all]
-// all — пройти все пять маршрутов целиком, иначе первый целиком, у остальных первая и последняя точки. Кадры точек: shots/w-*.jpg
+// Экскурсии в настоящем браузере: node tools/walks-ui.mjs [адрес] [часть[,часть]] [all]
+// Части независимы: pick (карта и выбор), ride (маршруты), ways (в пути, пешком, конец), extra (ссылки, голос, без сети), phone. Без указания идут все, по три браузера сразу
+// all — пройти каждый маршрут целиком, иначе первый целиком, у остальных первый и последний переход. Кадры точек: shots/w-*.jpg
 import fs from 'node:fs'
-import { spawn } from 'node:child_process'
+import { spawn, execFile } from 'node:child_process'
 import { chromium } from 'playwright-core'
 import { noLock } from './nolock.mjs'
 import { WALKS } from '../src/walks-list.js'
-const U = process.argv[2] || 'http://localhost:8790', wait = (ms) => new Promise((q) => setTimeout(q, ms)), dbg = 9500 + (+process.env.CM_PORT || 0), W = JSON.parse(fs.readFileSync('web/walks.json')), S = JSON.parse(fs.readFileSync('web/stories.json'))
+const ARG = process.argv.slice(2), U = ARG.find((a) => a.startsWith('http')) || 'http://localhost:8790', PARTS = ['ride', 'ways', 'extra', 'phone', 'pick'], part = ARG.find((a) => PARTS.includes(a))
+if (!part) {
+  const left = PARTS.slice(); let bad = 0, n = 0, port = +process.env.CM_PORT || 60
+  const next = async () => { while (left.length) { const k = left.shift(), out = await new Promise((q) => execFile('node', [process.argv[1], U, k, ...(ARG.includes('all') ? ['all'] : [])], { env: { ...process.env, CM_PORT: String(port++) }, maxBuffer: 1e7 }, (e, o, r) => { if (e) bad++; q(o + r) })); n += (out.match(/^ДА /gm) || []).length; console.log(`── ${k} ──\n${out.trim()}`) } }
+  await Promise.all([next(), next(), next()]); console.log(`всего ДА ${n}, частей с ошибкой ${bad}`); process.exit(bad ? 1 : 0)
+}
+const wait = (ms) => new Promise((q) => setTimeout(q, ms)), dbg = 9500 + (+process.env.CM_PORT || 0), W = JSON.parse(fs.readFileSync('web/walks.json')), S = JSON.parse(fs.readFileSync('web/stories.json'))
 const edge = spawn('/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless=new', '--no-first-run', '--mute-audio', `--remote-debugging-port=${dbg}`, `--user-data-dir=${process.env.CM_TEMP}\\cm3d-walks-${dbg}`, 'about:blank'], { stdio: 'ignore' })
-let b, bad = 0; const errs = [], ok = (v, n) => { console.log(v ? 'ДА ' : 'НЕТ', n); if (!v) bad++ }
+let b, s, bad = 0; const errs = [], ok = (v, n) => { console.log(v ? 'ДА ' : 'НЕТ', n); if (!v) bad++ }
 for (let i = 0; i < 30 && !b; i++) { await wait(500); b = await chromium.connectOverCDP(`http://localhost:${dbg}`).catch(() => null) }
 const load = async (p, q = '') => { await p.goto(`${U}/?lang=ru&hour=10.5${q}`, { timeout: 90000 }); await p.waitForSelector('body.ready', { timeout: 90000 }); await wait(500) }
 const page = async (o) => { const c = await b.newContext(o), p = await noLock(await c.newPage()); p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => m.type() === 'error' && !/wikipedia|ERR_FAILED|ERR_INTERNET|net::/.test(m.text()) && errs.push(m.text())); return p }
@@ -16,17 +23,23 @@ const st = (p) => p.evaluate(() => { const c = cm.cam.position, g = cm.guide, v 
 const fly = (p) => p.evaluate(() => new Promise((done) => { const r = { inside: 0, n: 0, top: 0, turn: 0, sec: 0 }, c = cm.cam, D = c.getWorldDirection(new c.position.constructor()); let x = c.position.clone(), d = D.clone(), t = performance.now(); const t0 = t; const f = (now) => { const dt = (now - t) / 1000; t = now; if (dt > 0.004 && dt < 0.06) { r.n++; if (cm.hit(c.position.x, c.position.z, c.position.y - 0.5)) r.inside++; r.top = Math.max(r.top, x.distanceTo(c.position) / dt); c.getWorldDirection(D); r.turn = Math.max(r.turn, (d.angleTo(D) * 57.3) / dt) } x.copy(c.position); c.getWorldDirection(d); if (!cm.ctl.busy() || now - t0 > 60000) { r.sec = (now - t0) / 1000; return done(r) } requestAnimationFrame(f) }; requestAnimationFrame(f) }))
 const at = async (p, id, i) => { const s = await st(p), v = await p.evaluate(([a, k]) => cm.guide.view(a, k)[0], [id, i]); return s.on === id && s.i === i && Math.hypot(s.x - v[0], s.z - v[2]) < 1.5 }
 try {
-  const p = await page({ viewport: { width: 1440, height: 860 } }); await load(p)
-  // ── Выбор ──
-  await p.click('#walkbtn'); await wait(700); let s = await st(p)
-  ok(s.open && (await p.locator('#walks li').count()) === WALKS.length, `кнопка открывает карту и список из ${WALKS.length} экскурсий`); ok(!(await p.locator('#walks .go').count()), 'пока маршрут не выбран, начать нечего'); await p.screenshot({ path: 'shots/w-all.jpg', type: 'jpeg', quality: 80 })
+  const p = part === 'extra' || part === 'phone' ? null : await page({ viewport: { width: 1440, height: 860 } }); if (p) await load(p)
   const px = (id, i) => p.evaluate(([x, z]) => { const v = cm.map.view, r = document.querySelector('#map canvas').getBoundingClientRect(); return [r.left + r.width / 2 + (x - v.x) * v.s, r.top + r.height / 2 + (z - v.z) * v.s] }, W[id].at[i])
+  if (part === 'pick') {
+  // ── Выбор ──
+  await p.click('#walkbtn'); await wait(700); s = await st(p)
+  ok(s.open && (await p.locator('#walks li').count()) === WALKS.length, `кнопка открывает карту и список из ${WALKS.length} экскурсий`); ok(!(await p.locator('#walks .go').count()), 'пока маршрут не выбран, начать нечего'); await p.screenshot({ path: 'shots/w-all.jpg', type: 'jpeg', quality: 80 })
+  await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); ok((await st(p)).open && (await p.evaluate(() => !!document.activeElement.closest('#map #walks'))), 'клавиша Tab ходит по списку, а не закрывает карту')
   { const l = W.river.legs[5], m = (l.length >> 2) * 2, [x, y] = await p.evaluate(([x, z]) => { const v = cm.map.view, r = document.querySelector('#map canvas').getBoundingClientRect(); return [r.left + r.width / 2 + (x - v.x) * v.s, r.top + r.height / 2 + (z - v.z) * v.s] }, [l[m] / 10, l[m + 1] / 10]); await p.mouse.click(x, y); await wait(400); ok((await p.locator('#walks li.on [data-walk=river]').count()) === 1, 'нажатие на линию тоже') }
   await p.click('#map header button'); await p.click('#walkbtn'); await wait(500)
   await p.mouse.click(...(await px('north', 5))); await wait(400); ok((await p.locator('#walks li.on [data-walk=north]').count()) === 1, 'нажатие на номер выбирает маршрут')
   await p.click('#walks [data-walk=old]'); await wait(400); { const all = await Promise.all(W.old.at.map((_, i) => px('old', i))), box = await p.locator('#walks').boundingBox(); ok(all.every(([x, y]) => x > box.x + box.width && x < 1430 && y > 70 && y < 850), 'все точки маршрута видны и не под списком') } await p.screenshot({ path: 'shots/w-pick.jpg', type: 'jpeg', quality: 80 })
+  { const at = await Promise.all(WALKS.filter((w) => w.id !== 'old').flatMap((w) => w.stops.map(async (q, i) => [w.id, await px(w.id, i)]))), v = at.find(([, [x, y]]) => x > 400 && x < 1420 && y > 90 && y < 840); await p.mouse.click(...v[1]); await wait(400); ok((await st(p)).open && (await p.locator(`#walks li.on [data-walk=${v[0]}]`).count()) === 1, 'номер бледного маршрута переключает на него: ' + v[0]) }
+  await p.locator('#walks [data-walk=south]').focus(); await p.keyboard.press('Enter'); await wait(300); ok(await p.evaluate(() => document.activeElement.className === 'go'), 'с клавиатуры: Enter выбирает, фокус на «Начать»'); await p.click('#walks [data-walk=old]'); await wait(300)
   s = await st(p); await p.mouse.click(1300, 700); await wait(300); ok((await st(p)).open, 'нажатие мимо линий карту не закрывает')
+  }
   // ── Маршруты ──
+  if (part === 'ride') {
   const full = process.argv.includes('all'); let worst = { top: 0, turn: 0, inside: 0, sec: 0 }
   for (const w of WALKS) {
     if (!(await st(p)).open) { await p.evaluate(() => cm.guide.open()); await wait(400) } await p.click(`#walks [data-walk=${w.id}]`); await wait(200); await p.click('#walks .go'); await wait(200); s = await st(p)
@@ -40,14 +53,18 @@ try {
   }
   ok(!worst.inside, 'камера не проходит сквозь дома'); ok(worst.top < 95, `скорость не выше 95 м/с: ${worst.top.toFixed(0)}, самый долгий участок ${worst.sec.toFixed(0)} с`); ok(worst.turn < 130, `взгляд поворачивает не быстрее 130 градусов в секунду: ${worst.turn.toFixed(0)}`)
   ok((await p.textContent('#next span')) === 'Другие экскурсии', 'на последней точке предлагает другие экскурсии')
+  }
   // ── Прервать, улететь, вернуться, продолжить ──
+  if (part === 'ways') {
   await p.evaluate(() => cm.guide.begin('old', 0, 'set')); await wait(500); await p.keyboard.press('KeyG'); await wait(2500); const mid = await st(p); await p.mouse.click(900, 300); await wait(300); s = await st(p); ok(mid.busy && !s.busy && s.on === 'old' && s.i === 1 && s.card, 'нажатие на город прерывает перелёт, экскурсия остаётся')
   { const a = await st(p); await wait(500); const c = await st(p); ok(Math.hypot(a.x - c.x, a.z - c.z) < 0.5, 'после прерывания камера стоит') }
   await p.evaluate(() => cm.ctl.put([-1500, 200, 1200], 0, -0.3, 'fly')); await wait(1200); s = await st(p); ok(s.card && s.i === 1, 'отлетел далеко: карточка не пропала'); await p.click('#there'); await fly(p); ok(await at(p, 'old', 1), 'кнопка возвращает к той же точке'); await p.click('#next'); await fly(p); ok(await at(p, 'old', 2), 'и дальше идёт следующая'); await p.keyboard.press('KeyB'); await fly(p); ok(await at(p, 'old', 1), 'клавиша B ведёт назад')
+  await p.click('#next'); await wait(1500); { const u = await p.evaluate(() => { document.querySelector('#share').click(); return new Promise((q) => setTimeout(() => q(location.search), 300)) }); ok(/walk=old&stop=3/.test(u) && !/at=/.test(u), 'ссылка из полёта ведёт к точке, а не в середину пути: ' + u) } await p.click('#prev'); await fly(p)
   // ── Язык посреди перелёта, медленная Википедия ──
   await p.context().route('**/*wikipedia.org/**', async (r) => { await wait(2500); r.abort().catch(() => {}) }); await p.click('#next'); await wait(700); await p.evaluate(() => cm.setLang('th')); await wait(300); s = await st(p); ok(s.busy && s.p === S['Three Kings Monument, Chiang Mai'][1], 'смена языка в полёте меняет рассказ и не мешает лететь'); await wait(3200); ok((await st(p)).p === S['Three Kings Monument, Chiang Mai'][1], 'без Википедии рассказ на месте'); await p.evaluate(() => cm.setLang('ru')); await p.context().unroute('**/*wikipedia.org/**'); await fly(p)
   // ── Карта в пути ──
   await p.keyboard.press('Tab'); await wait(500); await p.screenshot({ path: 'shots/w-map.jpg', type: 'jpeg', quality: 80 }); ok(!(await p.locator('#walks').isVisible()), 'обычная карта без списка'); await p.evaluate(() => { cm.map.view.x = -64; cm.map.view.z = 150; cm.map.view.s = 1; cm.map.touch() }); await wait(200); await p.mouse.click(...(await px('old', 5))); await wait(300); await fly(p); ok(await at(p, 'old', 5), 'номер на карте ведёт к точке')
+  { await p.keyboard.press('Tab'); await wait(400); const l = W.old.legs[0], [x, z] = [(l[4] + l[6]) / 20, (l[5] + l[7]) / 20]; await p.evaluate(([x, z]) => { cm.map.view.x = x; cm.map.view.z = z; cm.map.view.s = 3; cm.map.touch() }, [x, z]); await wait(200); await p.mouse.click(720, 430); await wait(300); await fly(p); s = await st(p); ok(!s.open && s.on === 'old' && Math.hypot(s.x - x, s.z - z) < 260, 'нажатие на улицу под линией ведёт на эту улицу') }
   // ── Пешком ──
   await p.evaluate(([x, z]) => { cm.guide.step(3, 'set'); cm.ctl.put([x + 60, 2, z], 0, 0, 'walk') }, W.old.door[4]); await wait(700); const was = (await st(p)).i; await p.evaluate(([x, z]) => cm.ctl.put([x + 8, 2, z], 0, 0, 'walk'), W.old.door[4]); await p.waitForFunction(() => cm.guide.i === 4, null, { timeout: 8000 }).catch(() => {}); s = await st(p); ok(was === 3 && s.i === 4 && s.mode === 'walk' && !s.busy, 'дошёл пешком: рассказ открылся, камера не уехала'); await p.screenshot({ path: 'shots/w-walk.jpg', type: 'jpeg', quality: 80 })
   // ── Ссылка ──
@@ -55,16 +72,19 @@ try {
   // ── Конец ──
   await p.click('#card .x'); await wait(300); s = await st(p); ok(!s.on && !s.card && !s.dots, 'крестик заканчивает экскурсию'); ok(await p.evaluate(() => cm.guide.lines().length === 0), 'линия с карты ушла')
   await p.evaluate(() => cm.guide.begin('river', 0, 'set')); await wait(300); await p.evaluate(() => cm.ctl.unlock()); await wait(200); await p.fill('#q', 'Чеди Луанг'); await wait(300); await p.click('#found button'); await wait(500); s = await st(p); ok(!s.on && s.card && s.h === 'Ват Чеди Луанг', 'другое место заканчивает экскурсию и открывает свою карточку: ' + s.h); await fly(p); s = await st(p); ok(Math.hypot(s.x + 45, s.z - 149) < 220 && s.card, 'и камера долетает до него'); ok((await p.locator('#card ul li').count()) > 0 && !(await p.locator('#way').isVisible()), 'у обычной карточки снова факты и нет кнопок экскурсии')
-  await p.evaluate(() => cm.guide.begin('river', 1, 'set')); await wait(300); await p.click('#ny'); await wait(400); ok(!(await st(p)).on, 'Новый год заканчивает экскурсию'); await p.click('#ny'); await p.evaluate(() => cm.guide.begin('river', 1, 'set')); await wait(300); await p.click('#tour'); await wait(300); ok(!(await st(p)).on && (await p.evaluate(() => cm.ctl.tour)), 'облёт тоже'); await p.close()
+  await p.evaluate(() => cm.guide.begin('river', 1, 'set')); await wait(300); await p.click('#ny'); await wait(400); ok(!(await st(p)).on, 'Новый год заканчивает экскурсию'); await p.click('#ny'); await p.evaluate(() => cm.guide.begin('river', 1, 'set')); await wait(300); await p.click('#tour'); await wait(300); ok(!(await st(p)).on && (await p.evaluate(() => cm.ctl.tour)), 'облёт тоже'); await p.evaluate(() => cm.guide.begin('river', 1, 'set')); await wait(300); await p.click('#finds'); await p.click('#log li button'); await wait(300); ok(!(await st(p)).on, 'полёт к находке тоже'); await p.evaluate(() => { cm.guide.begin('south', 2, 'set'); cm.guide.end() }); await wait(300); ok(!(await st(p)).on, 'отменённое начало не срабатывает потом'); await p.close()
+  }
   // ── По ссылке ──
-  const q = await page({ viewport: { width: 1280, height: 720 } }); await load(q, '&walk=north&stop=7&weather=cloudy&place=Wat+Ku+Tao'); await wait(1500); ok((await at(q, 'north', 6)) && (await st(q)).card, 'ссылка открывает седьмую точку и важнее места'); await load(q, '&walk=north&stop=70'); await wait(800); s = await st(q); ok(!s.on && !s.card, 'неверный номер не ломает страницу'); await load(q, '&walk=old&stop=2&at=0.0,60.0,300.0,0.500,-0.200'); await wait(1200); s = await st(q); ok(s.on === 'old' && s.i === 1 && Math.hypot(s.x, s.z - 300) < 3, 'камера из ссылки сохраняется'); await q.close()
+  if (part === 'extra') {
+  const q = await page({ viewport: { width: 1280, height: 720 } }); await load(q, '&walk=north&stop=7&weather=cloudy&place=Wat+Ku+Tao'); await wait(1500); ok((await at(q, 'north', 6)) && (await st(q)).card, 'ссылка открывает седьмую точку и важнее места'); await load(q, '&walk=old&stop=3&hour=0&newyear=1'.replace('&hour=0', '')); await wait(1500); ok((await at(q, 'old', 2)) && !(await st(q)).busy, 'ссылка с праздником остаётся на точке, к салюту не уносит'); await load(q, '&walk=north&stop=70'); await wait(800); s = await st(q); ok(!s.on && !s.card, 'неверный номер не ломает страницу'); await load(q, '&walk=old&stop=2&at=0.0,60.0,300.0,0.500,-0.200'); await wait(1200); s = await st(q); ok(s.on === 'old' && s.i === 1 && Math.hypot(s.x, s.z - 300) < 3, 'камера из ссылки сохраняется'); await q.close()
   // ── Голос: в проверке он подставной, записываем, что просили прочесть ──
   const v = await page({ viewport: { width: 1280, height: 720 } }); await v.addInitScript(() => { window.said = []; window.stops = 0; const voices = [{ name: 'R', lang: 'ru-RU', localService: true }, { name: 'E', lang: 'en-US', localService: true }]; Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => voices, speak: (u) => said.push([u.lang, u.text]), cancel: () => { said.length = 0; stops++ }, addEventListener() {} } }); window.SpeechSynthesisUtterance = function (t) { this.text = t } })
   await load(v, '&walk=south&stop=1'); await wait(900); const T0 = 'Wat Phra Chao Mengrai', join = () => v.evaluate(() => said.map((q) => q[1]).join(' ')); ok((await join()) === '', 'сам голос не включается'); await v.click('#aloud'); ok((await join()) === S[T0][2], 'читает рассказ целиком'); await v.click('#next'); ok((await join()) === S['Wat Phuak Taem'][2], 'на новой точке читает новый'); await v.evaluate(() => cm.setLang('en')); ok((await join()) === S['Wat Phuak Taem'][0] && (await v.evaluate(() => said[0][0])) === 'en-US', 'сменился язык — сменился голос'); await v.evaluate(() => cm.setLang('th')); await wait(100); ok((await join()) === '' && !(await v.locator('#aloud').isVisible()), 'нет тайского голоса — нет кнопки и чужим не читает'); await v.evaluate(() => cm.setLang('ru')); await v.click('#card .x'); ok((await join()) === '', 'крестик замолкает'); await v.close()
   // ── Без анимации и без сети ──
   const e = await page({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' }); await load(e); await e.evaluate(() => cm.guide.begin('south', 0, 'set')); await wait(300); await e.click('#next'); await wait(500); ok(await at(e, 'south', 1), 'при отключённой анимации переход мгновенный'); await e.route('**/*.json', (r) => r.abort()); await e.reload(); await e.waitForSelector('body.ready', { timeout: 90000 }); await e.click('#walkbtn'); await wait(600); ok(!(await st(e)).open && /не загрузились/.test(await e.textContent('#toast')), 'не загрузилось — сказано словами'); await e.unroute('**/*.json'); await e.click('#walkbtn'); await wait(900); ok((await st(e)).open, 'связь вернулась — открывается'); await e.close()
+  }
   // ── Телефон ──
-  for (const [w, h] of [[390, 780], [780, 390]]) {
+  if (part === 'phone') for (const [w, h] of [[390, 780], [780, 390]]) {
     const m = await page({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }); await load(m); await m.tap('#mtop'); await wait(300); await m.tap('#walkbtn'); await wait(700); await m.tap('#walks [data-walk=nimman]'); await wait(400); await m.screenshot({ path: `shots/w-m${w}-pick.jpg`, type: 'jpeg', quality: 80 })
     const box = await m.locator('#walks').boundingBox(), pts = await m.evaluate((l) => l.map(([x, z]) => { const v = cm.map.view, r = document.querySelector('#map canvas').getBoundingClientRect(); return [r.width / 2 + (x - v.x) * v.s, r.height / 2 + (z - v.z) * v.s] }), W.nimman.at); ok(pts.every(([x, y]) => x > 4 && x < w - 4 && y > 60 && y < h - 4 && !(x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height)), `телефон ${w}×${h}: маршрут виден рядом со списком`)
     await m.tap('#walks .go'); await wait(300); await fly(m); await wait(1200); await m.screenshot({ path: `shots/w-m${w}-card.jpg`, type: 'jpeg', quality: 80 })

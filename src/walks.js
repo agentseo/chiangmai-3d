@@ -48,16 +48,19 @@ export function walks({ scene, ctl, level, all, card, hideCard, openMap, map, to
     const l = Math.abs(i - was) !== 1 || how !== 'ride' ? null : i > was ? leg(id, was).p : leg(id, i).p.slice().reverse()
     l ? ctl.ride(l, p, q) : ctl.go(p, q)
   }
-  const begin = async (id, i = 0, how = 'go') => { await load(); if (w.on) end(); stopOther(); w.on = id; w.i = i; box.classList.remove('fold'); trail(id); step(i, how) }
-  const end = () => { if (!w.on) return; w.on = null; setLoud(false); trail(null); box.classList.remove('guide', 'fold'); document.body.classList.remove('walking'); map().touch(); hideCard() }
+  // Второе «Начать» до загрузки первого отменяет первое
+  let turn = 0; const begin = async (id, i = 0, how = 'go') => { const no = ++turn; await load(); if (no !== turn) return; if (w.on) end(); stopOther(); w.on = id; w.i = i; box.classList.remove('fold'); trail(id); step(i, how) }
+  const end = () => { turn++; if (!w.on) return; w.on = null; setLoud(false); trail(null); box.classList.remove('guide', 'fold'); document.body.classList.remove('walking'); map().touch(); hideCard() }
   // ── Выбор на карте ──
   const paint = () => {
     list.hidden = !w.choosing; $('#map h2').textContent = t(w.choosing ? 'walks' : 'map'); $('#map header span').hidden = w.choosing; if (!w.choosing || !data) return
+    const held = list.contains(document.activeElement)
     $('#walks ul').replaceChildren(...WALKS.map((r) => {
       const on = r.id === w.chosen, b = el('button', { type: 'button' }, el('b', { textContent: say3(r.name) }), el('span', { textContent: say3(r.about) }), el('small', { textContent: `${stopsN(r.stops.length)} · ${far(data[r.id].m)}` }))
       b.setAttribute('aria-pressed', on); b.dataset.walk = r.id; b.onclick = () => choose(r.id); const li = el('li', { className: on ? 'on' : '' }, b); li.style.setProperty('--c', r.color)
       if (on) li.append(el('button', { type: 'button', className: 'go', textContent: t('begin'), onclick: () => { openMap(false, true); begin(r.id).catch(oops) } })); return li
     }))
+    if (held) (list.querySelector('.go') || list.querySelector('button'))?.focus({ preventScroll: true })
   }
   const inset = () => { const m = $('#map').getBoundingClientRect(), b = list.getBoundingClientRect(); return b.width > m.width * 0.7 ? [30, 90, 30, m.height - b.top + 24] : [b.right + 34, 100, 40, 50] }
   const ends = (ids) => ids.flatMap((id) => data[id].legs.flatMap((_, k) => leg(id, k).p).concat(data[id].at))
@@ -68,7 +71,7 @@ export function walks({ scene, ctl, level, all, card, hideCard, openMap, map, to
   // Карта спрашивает, что рисовать: при выборе все линии, иначе только идущую экскурсию
   const lines = () => (!data ? [] : WALKS.filter((r) => (w.choosing ? true : r.id === w.on)).map((r) => ({ id: r.id, color: r.color, legs: data[r.id].legs, at: data[r.id].at, now: r.id === w.on ? w.i : -1, faint: w.choosing && !!w.chosen && r.id !== w.chosen, named: r.id === (w.choosing ? w.chosen : w.on), name: (i) => nameOf(place(r.id, i)) })))
   // Нажали на карте: при выборе это маршрут, в пути это точка
-  const tap = ({ walk, i }) => { if (w.choosing) return choose(walk); openMap(false); if (i >= 0) step(i, 'go') }
+  const tap = ({ walk, i }) => { if (w.choosing) return choose(walk); openMap(false); step(i, 'go') }
   $('#walkbtn').onclick = open; $('#prev').onclick = () => w.i && step(w.i - 1); $('#next').onclick = () => (w.i < route(w.on).stops.length - 1 ? step(w.i + 1) : open()); $('#there').onclick = () => step(w.i, 'go')
   $('#aloud').onclick = () => setLoud(!loud); $('#fold').onclick = () => { box.classList.toggle('fold'); foot() }
   addEventListener('keydown', (e) => { if (!w.on || e.repeat || e.ctrlKey || e.altKey || e.metaKey || map().open || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.type !== 'range') return; if (e.code === 'KeyG') $('#next').click(); else if (e.code === 'KeyB') $('#prev').click() })

@@ -59,5 +59,5 @@ node tools/perf.mjs [папка] [1]  # загрузка, кадры и проф
 - Vercel, проект `chiangmai-3d`: https://chiangmai-3d.vercel.app, поддомен `chiangmai.lapinalex.ru` (DNS в Cloudflare).
 - Выкладка только после «да» владельца: `vercel deploy --cwd web --project chiangmai-3d --prod --yes --scope <команда>`. Без `--project` CLI по имени папки может попасть в чужой проект `web`.
 - После выкладки: `CM_TEMP=… node tools/live.mjs <адрес> [снимок.jpg]`.
-- Экскурсии: состав, порядок и кадры — `src/walks-list.js`, рассказы — `web/stories.json` (только факты из `web/facts.json`), пути по улицам — `web/walks.json`. Поменял список или дороги: `node tools/walks.mjs && node tools/walks-check.mjs`, потом `CM_TEMP=… node tools/walks-ui.mjs [адрес] [all]` (3–6 минут). План и решения: `docs/walks-plan.md`.
+- Экскурсии: состав, порядок и кадры — `src/walks-list.js`, рассказы — `web/stories.json` (только факты из `web/facts.json`), пути по улицам — `web/walks.json`. Поменял список или дороги: `node tools/walks.mjs && node tools/walks-check.mjs`, потом `CM_TEMP=… node tools/walks-ui.mjs [адрес] [часть] [all]` (части идут по три сразу). План и решения: `docs/walks-plan.md`.
 - Ночь, фонари, карточки, Новый год и телефон: `CM_TEMP=… node tools/night.mjs [адрес]`.

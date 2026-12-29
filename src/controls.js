@@ -57,7 +57,7 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
   c.setMode = (m) => { if (m === c.mode && !flight) return; if (c.tour) c.stopTour(); if (flight) { flight = null; sync() } if (m === 'walk') c.land(cam.position.x, cam.position.z); else { setM('fly'); vel.y = 14 } }
   // Встать точно туда, куда ведёт ссылка: место, взгляд, пешком или в полёте
   c.put = ([x, y, z], yaw, pitch, mode) => { c.stopTour(); flight = null; vel.set(0, 0, 0); if (mode === 'walk') { [x, z] = free(x, z, y - EYE); y = level.floor(x, z, y) + EYE } else { x = clamp(x, box[0] + 2, box[2] - 2); z = clamp(z, box[1] + 2, box[3] - 2); [x, y, z] = above([x, clamp(y, -6, 2500), z]) } cam.position.set(x, y, z); c.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw)); c.pitch = clamp(pitch, -1.5, 1.5); aim(); setM(mode) }
-  c.look = (p, t) => { cam.position.set(...p); cam.lookAt(...t); sync() }
+  c.look = (p, t) => { c.stopTour(); flight = null; vel.set(0, 0, 0); if (c.mode === 'walk') setM('fly'); cam.position.set(...p); cam.lookAt(...t); sync() }
   // ── Движение ──
   const RING = [...Array(8)].map((_, i) => [Math.cos((i * Math.PI) / 4) * 0.34, Math.sin((i * Math.PI) / 4) * 0.34]), ok = (x, z, y) => !wall(x, z, y) && !RING.some(([i, j]) => wall(x + i, z + j, y))
   // Шаг пешком: стенки тоннеля и выемки, насыпь съезда и перила мостов не пропускают. Кто уже стоит вплотную, может отойти
