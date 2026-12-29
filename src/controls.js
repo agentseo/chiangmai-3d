@@ -20,7 +20,7 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
   // ── Клавиши ──
   const MOVE = /^(Key[WASDEQC]|Arrow\w+|Space|Shift\w+)$/, typing = () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName) || !!document.querySelector('dialog[open]')
   addEventListener('keydown', (q) => { if (typing() || c.paused || q.ctrlKey || q.metaKey || q.altKey) return; if (MOVE.test(q.code)) { if (document.activeElement?.tagName === 'BUTTON' && q.code === 'Space') return; q.preventDefault(); keys.add(q.code); if (!/Shift/.test(q.code)) c.cancel() } else if (q.code === 'KeyF' && !q.repeat) c.setMode(c.mode === 'fly' ? 'walk' : 'fly') })
-  addEventListener('keyup', (q) => keys.delete(q.code)); addEventListener('blur', () => keys.clear())
+  addEventListener('keyup', (q) => keys.delete(q.code)); addEventListener('blur', () => { keys.clear(); vel.set(0, 0, 0) })
   // ── Перелёты и облёт ──
   c.cancel = () => { if (flight?.land) return; if (flight) { flight = null; sync() } c.stopTour() }
   c.stopTour = () => { if (!c.tour) return; c.tour = false; sync(); on.tour(false) }
@@ -46,7 +46,7 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
   // Шаг пешком: стенки тоннеля и выемки, насыпь съезда и перила мостов не пропускают. Кто уже стоит вплотную, может отойти
   const firm = (x, z, y, f0) => level.pass(x, z, y) && level.floor(x, z, y) >= f0 - 0.9, step = (x, z, X, Z) => { const y = cam.position.y - EYE; if (!ok(X, Z, y)) return false; const f = level.floor(x, z, y), f0 = y < f + 1 ? f : -99, all = (a, b) => RING.every(([i, j]) => firm(a + i, b + j, y, f0)); return all(X, Z) || (!all(x, z) && firm(X, Z, y, f0)) }
   const shut = (p, x, z) => solid(x, p.y, z) || (!level.pass(x, z, p.y - 1.3) && level.pass(p.x, p.z, p.y - 1.3))
-  const solid = (x, y, z) => hit(x, z, y - 0.7)
+  const solid = (x, y, z) => hit(x, z, y - 0.7, 1.1)
   // Shift: чем дольше держишь на ходу, тем быстрее, отпустил — сразу обычная скорость
   const TOP = 1200, RUN = 25; let held = 0
   c.move = (dt) => {
@@ -67,7 +67,8 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
     const v0 = clamp(p.y * 0.55, 13, 190) * c.speed, v = fast ? Math.min(Math.max(TOP, v0 * 3), v0 * 3 * gain) : v0; fwd.set(-sy * Math.cos(c.pitch), Math.sin(c.pitch), -cy * Math.cos(c.pitch))
     want.copy(fwd).multiplyScalar(f).add(tgt.set(cy * s, lift, -sy * s)); if (want.lengthSq() > 1) want.normalize(); want.multiplyScalar(v); vel.lerp(want, 1 - Math.exp(-dt * 7)); if (vel.lengthSq() < 1e-4) vel.set(0, 0, 0)
     const o = solid(p.x, p.y, p.z); if (o) p.y = o.h + 1.2
-    const y0 = p.y, n = Math.min(64, Math.max(1, Math.ceil((vel.length() * dt) / 1.5))); for (let i = 0; i < n; i++) { const k = dt / n; if (!shut(p, p.x + vel.x * k, p.z)) p.x += vel.x * k; else vel.x = 0; if (!shut(p, p.x, p.z + vel.z * k)) p.z += vel.z * k; else vel.z = 0; if (!solid(p.x, p.y + vel.y * k, p.z)) p.y += vel.y * k; else vel.y = 0 }
+    // Стены моделей бывают тоньше тридцати сантиметров: у земли идём мелкими шагами, выше всех крыш — крупными
+    const y0 = p.y, n = Math.max(1, Math.ceil((vel.length() * dt) / (Math.min(y0, y0 + vel.y * dt) > 115 ? 1.5 : 0.1))); for (let i = 0; i < n; i++) { const k = dt / n; if (!shut(p, p.x + vel.x * k, p.z)) p.x += vel.x * k; else vel.x = 0; if (!shut(p, p.x, p.z + vel.z * k)) p.z += vel.z * k; else vel.z = 0; if (!solid(p.x, p.y + vel.y * k, p.z)) p.y += vel.y * k; else vel.y = 0 }
     p.x = clamp(p.x, box[0] - 500, box[2] + 500); p.z = clamp(p.z, box[1] - 500, box[3] + 500); // Пол и потолок ищем от высоты до шага: на скорости не проскочить сквозь улицу в тоннель
     const g = level.floor(p.x, p.z, Math.max(y0, p.y) - 1.3) + 1.3, top = level.roof(p.x, p.z, Math.min(y0, p.y) - 1.3); p.y = clamp(p.y, g, 2200); if (p.y > top - 0.4 && p.y - vel.y * dt < top) { p.y = Math.max(g, top - 0.4); vel.y = Math.min(0, vel.y) }
   }

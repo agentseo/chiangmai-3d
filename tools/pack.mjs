@@ -9,6 +9,8 @@ import { AREA } from './area.mjs'
 import { network } from './roads.mjs'
 import { bakeAll } from './bake.mjs'
 import { clear } from './clear.mjs'
+import { markSolids } from '../src/landmarks.js'
+import { solids } from '../src/temples.js'
 import { offRoad, reconcile, SHIFT } from './reconcile.mjs'
 const LON = 98.987, LAT = 18.7883, KX = 111320 * Math.cos((LAT * Math.PI) / 180), KZ = 110650
 const X = (lon) => (lon - LON) * KX, Z = (lat) => -(lat - LAT) * KZ
@@ -209,15 +211,17 @@ const { roads: roads1, names, report } = net(solid); let roads = roads1.flatMap(
   for (const q of stupas) chedis.push([dm(q.x), dm(q.z), dm(q.side), dm(q.sat || 0), Math.round(q.a * 1000), q.name, q.ruin ? 1 : 0]) }
 // Контуры этих двух домов стоят на проезжей части: модели в src/ отодвинуты от неё, контуры — вместе с ними
 for (const [n, x, z] of [['vladimir', -24, -15], ['deaf', 15, -3]]) for (const m of marks) if (m[0] === n) m[2] = m[2].map((v, i) => v + (i % 2 ? z : x))
+// Ограждение ворот Тха Пхэ заходило на край проезжей части на 20 см: общая точка трёх улиц сдвинута на запад
+for (const r of roads) for (let i = 0; i < r[4].length; i += 2) if (r[4][i] === 6485 && r[4][i + 1] === 580) r[4][i] = 6480
 // Вихарн не стоит на улице: поджимаем его стены. Дорожка, которая на карте входит в храм или в модель, кончается у стены
 { const CS = 20, near = new Map(), put = (k, v) => (near.get(k) || near.set(k, []).get(k)).push(v); for (const [k, w, kind, , p, , , y] of roads) if (k <= 5 && kind !== 5 && !y) for (let i = 0; i + 3 < p.length; i += 2) { const q = [p[i] / 10, p[i + 1] / 10, p[i + 2] / 10, p[i + 3] / 10, w / 20 + 0.4]; for (let a = Math.floor((Math.min(q[0], q[2]) - 8) / CS); a <= Math.floor((Math.max(q[0], q[2]) + 8) / CS); a++) for (let b = Math.floor((Math.min(q[1], q[3]) - 8) / CS); b <= Math.floor((Math.max(q[1], q[3]) + 8) / CS); b++) put(a + ':' + b, q) }
   const lane = (x, z) => (near.get(Math.floor(x / CS) + ':' + Math.floor(z / CS)) || []).some(([ax, az, bx, bz, h]) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - ax - dx * t, z - az - dz * t) < h }), quad = ([x, z, w, d, a]) => { const c = Math.cos(a / 1000), s = Math.sin(a / 1000); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [(x + (i * w * c - j * d * s) / 2) / 10, (z + (i * w * s + j * d * c) / 2) / 10]) }; let moved = 0, ended = 0
-  // Вместе с цоколем (0,9 м) и крыльцом, которое у больших вихарнов выдаётся на восток на десятую часть длины (src/temples.js)
-  for (const t of temples) { let a = t[4] / 1000; if (Math.cos(a) < 0) a += Math.PI; const c = Math.cos(a), s = Math.sin(a), L = t[2] / 10, D = t[3] / 10, big = L > 22, at = (x, z) => [t[0] / 10 + x * c - z * s, t[1] / 10 + x * s + z * c], b = -L / 2 - 0.9, f = (big ? L * 0.6 : L / 2) + 0.9, d = D / 2 + 0.9
+  // Вместе со ступенями (2,7 м), цоколем (0,9 м) и крыльцом, которое у больших вихарнов выдаётся на восток на десятую часть длины (src/temples.js)
+  for (const t of temples) { let a = t[4] / 1000; if (Math.cos(a) < 0) a += Math.PI; const c = Math.cos(a), s = Math.sin(a), L = t[2] / 10, D = t[3] / 10, big = L > 22, at = (x, z) => [t[0] / 10 + x * c - z * s, t[1] / 10 + x * s + z * c], b = -L / 2 - 0.9, st = D >= 7 ? 2.7 : 0, f = (big ? L * 0.6 : L / 2) + 0.9 + st, d = D / 2 + 0.9
     const r = [at(b, -d), at(f, -d), at(f, d), at(b, d)], q = offRoad(r, lane); if (!q || q === r) continue
-    const w = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) - 1.8, l = big ? w / 1.1 : w, h = Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]) - 1.8; if (l < 4.5 || h < 3) { console.log('храму тесно у дороги', at(0, 0).map(Math.round), l.toFixed(1), h.toFixed(1)); continue }
+    const w = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) - 1.8 - st, l = big ? w / 1.1 : w, h = Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]) - 1.8; if (l < 4.5 || h < 3) { console.log('храму тесно у дороги', at(0, 0).map(Math.round), l.toFixed(1), h.toFixed(1)); continue }
     moved++; const mx = (q[0][0] + q[3][0]) / 2 + c * (0.9 + l / 2), mz = (q[0][1] + q[3][1]) / 2 + s * (0.9 + l / 2); t[0] = dm(mx); t[1] = dm(mz); t[2] = Math.floor(l * 10); t[3] = Math.floor(h * 10) }
-  const solidR = [...temples.map(quad), ...marks.map((m) => { const r = []; for (let i = 0; i < m[2].length; i += 2) r.push([m[2][i] / 10, m[2][i + 1] / 10]); return r })].map((r) => ({ r, a: Math.min(...r.map((p) => p[0])), b: Math.max(...r.map((p) => p[0])), c: Math.min(...r.map((p) => p[1])), d: Math.max(...r.map((p) => p[1])) }))
+  const solidR = [...temples.map(quad), ...marks.map((m) => { const r = []; for (let i = 0; i < m[2].length; i += 2) r.push([m[2][i] / 10, m[2][i + 1] / 10]); return r }), ...markSolids({ marks, malls }).filter((q) => q[2] < 2.5).map((q) => q[1]), ...solids({ temples, chedis, walls: [] }).map((q) => q[1])].map((r) => ({ r, a: Math.min(...r.map((p) => p[0])), b: Math.max(...r.map((p) => p[0])), c: Math.min(...r.map((p) => p[1])), d: Math.max(...r.map((p) => p[1])) }))
   roads = roads.flatMap((r) => { if ((r[0] !== 6 && r[0] !== 13) || r[7] || r[2]) return [r]; const p = []; for (let i = 0; i < r[4].length; i += 2) p.push([r[4][i] / 10, r[4][i + 1] / 10]); const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), l = solidR.filter((s) => s.b > Math.min(...xs) && s.a < Math.max(...xs) && s.d > Math.min(...zs) && s.c < Math.max(...zs)); if (!l.length) return [r]
     const runs = [[]]; let hit = false; p.forEach((q, i) => { const o = p[i - 1] || q, m = Math.max(1, Math.ceil(Math.hypot(q[0] - o[0], q[1] - o[1]) / 0.4)); for (let j = i ? 1 : m; j <= m; j++) { const v = [o[0] + ((q[0] - o[0]) * j) / m, o[1] + ((q[1] - o[1]) * j) / m]; if (l.some((s) => inside(v[0], v[1], s.r))) { hit = true; if (runs.at(-1).length) runs.push([]) } else { const c = runs.at(-1); if (j !== m && c.length && c.at(-1).mid) c.pop(); else if (c.length && c.at(-1).mid) c.pop(); if (j !== m) v.mid = true; c.push(v) } } }); if (!hit) return [r]; ended++
     return runs.filter((c) => c.length > 1 && Math.hypot(c[0][0] - c.at(-1)[0], c[0][1] - c.at(-1)[1]) > 1.5).map((c) => { const n = r.slice(); n[4] = c.flatMap((v) => [dm(v[0]), dm(v[1])]); return n }) })
@@ -304,6 +308,8 @@ for (const p of load('place')) {
   for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of bcell.get(Math.floor(x / 25) + i + ':' + (Math.floor(z / 25) + j)) || []) { const r = out[k].r; for (let e = 0; e < r.length; e++) { const a = r[e], b = r[(e + 1) % r.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 2.6) continue; const [d] = seg(x, z, [...a, ...b]); if (d > 14) continue; const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, nr = nearRoad(mx, mz); const nx = (b[1] - a[1]) / l, nz = -(b[0] - a[0]) / l; const facing = nr[1] !== undefined ? (nr[1] - mx) * nx + (nr[2] - mz) * nz : -1; if (facing <= 0) continue; const score = d + nr[0] * 0.8; if (!best || score < best.s) best = { s: score, a, b, l, nx, nz, k } } }
   // Дом Deaf Shop собран по фото вместе с вывеской: доску не вешаем, в поиске место остаётся
   if (p.nm === 'Deaf Shop') { signs.push([p.nm, dm(202), dm(694.7), -134, 60, p.cat || '']); continue }
+  // 4Seas тоже собран по фото: место в поиске — у зелёной маркизы над входом
+  if (p.nm === '4seas Nimman') { signs.push([p.nm, dm(-2187), dm(-822.2), -172, 60, p.cat || '']); continue }
   if (!best || best.s > 26) continue
   const t = Math.max(1.6 / best.l, Math.min(1 - 1.6 / best.l, ((x - best.a[0]) * (best.b[0] - best.a[0]) + (z - best.a[1]) * (best.b[1] - best.a[1])) / best.l ** 2))
   // Вместе с шириной храним высоту свеса крыши: вывеска не должна протыкать скат

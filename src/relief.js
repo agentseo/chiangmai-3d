@@ -46,12 +46,17 @@ export function relief(scene, raw, eaves, hit) {
   const kinds = [], byLayer = new Map()
   const add = (parts, far, tint, cap) => { const m = new T.InstancedMesh(merge(parts), mtl, cap); m.name = 'relief'; m.frustumCulled = false; m.count = 0; m.castShadow = far; m.receiveShadow = true; m.matrixAutoUpdate = false; m.instanceMatrix.setUsage(T.DynamicDrawUsage); if (tint) { m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(cap * 3), 3); m.instanceColor.setUsage(T.DynamicDrawUsage) } scene.add(m); return kinds.push({ m, far, tint, cap, n: 0 }) - 1 }
   for (const [name, k] of Object.entries(KIT)) byLayer.set(L[name], ['near', 'far'].flatMap((r) => ['fix', 'tint'].filter((q) => k[r]?.[q]).map((q) => add(k[r][q], r === 'far', q === 'tint', r === 'far' ? 2600 : 2200))))
+  // out — выступает из стены: крупные детали и прутья балкона, они без плиты не висят
+  for (const k of kinds) k.out = k.far; for (const k of byLayer.get(L.balcony)) kinds[k].out = true
   // Маркиза: белая геометрия, цвет ткани у каждого дома свой; бахрома по краю
   const awning = add([shed(2, 44, 252, 0.8, W, 0.36, 0.03), brick(2, 2.27, 0.79, 3.92, 0.16, 0.025, W)], true, true, 1600)
   const grid = new Map(), mid = new Float32Array(nb * 2)
   for (let i = 0; i < nb; i++) { let x = 0, z = 0; const n = (off[i + 1] - off[i]) / 2; for (let j = off[i]; j < off[i + 1]; j += 2) { x += xy[j]; z += xy[j + 1] } mid[i * 2] = x / n / 10; mid[i * 2 + 1] = z / n / 10; const k = Math.floor(mid[i * 2] / CELL) * 4096 + Math.floor(mid[i * 2 + 1] / CELL); (grid.get(k) || grid.set(k, []).get(k)).push(i) }
   // Пролёты дома: [вид, x, z, y, nx, nz, sx, sy, крупное?]. Глухие стены между соседями пропускаем
   const cache = new Map()
+  // Над лавкой с вывеской балкон и навес не строим: они закрывают надпись
+  const shown = new Map(), key = (x, z) => Math.floor(x / 10) * 4096 + Math.floor(z / 10)
+  const board = (x, z, tx, tz, bw, y0, y1) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const s of shown.get(key(x + i * 10, z + j * 10)) || []) { const dx = s.x - x, dz = s.z - z; if (Math.abs(dx * tz - dz * tx) < 0.6 && Math.abs(dx * tx + dz * tz) < (bw + s.W) / 2 + 0.3 && s.y + s.h / 2 > y0 && s.y - s.h / 2 < y1) return true } return false }
   const cells = (b) => {
     const o = [], eave = eaves[b]; if (!(eave > 0)) return o
     const s = off[b], m = (off[b + 1] - s) / 2, n = Math.max(1, Math.round(eave / FLOOR)), fh = eave / Math.max(0.01, n - 0.02), lay = lays[b] & 31, gr = lays[b] >> 5, awn = eave > 3.9 && (gr === L.shopglass || gr === L.open) && hash(b) < 0.7
@@ -62,8 +67,9 @@ export function relief(scene, raw, eaves, hit) {
         const mx = ax + (dx * (q + 0.5)) / u, mz = az + (dz * (q + 0.5)) / u, ex = ax + (dx * (q + 1)) / u, ez = az + (dz * (q + 1)) / u
         for (let v = 0; v < n; v++) {
           const y = v * fh, near = hit(mx + nx * 0.4, mz + nz * 0.4, y + 1.5), wide = !near && [-0.45, 0, 0.45].every((t) => !hit(mx + nx * 1.1 + (dx / l) * bw * t, mz + nz * 1.1 + (dz / l) * bw * t, y + 1.5)); if (near) continue
-          for (const k of byLayer.get(v ? lay : gr) || []) if (wide || !kinds[k].far) o.push([k, ex, ez, y, nx, nz, bw / BAY, fh / FLOOR])
-          if (!v && awn && wide) o.push([awning, ex, ez, y, nx, nz, bw / BAY, 1])
+          const sign = board(mx, mz, dx / l, dz / l, bw, y - 0.2, y + fh)
+          for (const k of byLayer.get(v ? lay : gr) || []) if ((wide && !sign) || !kinds[k].out) o.push([k, ex, ez, y, nx, nz, bw / BAY, fh / FLOOR])
+          if (!v && awn && wide && !board(mx, mz, dx / l, dz / l, bw, 2, 2.95)) o.push([awning, ex, ez, y, nx, nz, bw / BAY, 1])
         }
       }
     }
@@ -74,6 +80,7 @@ export function relief(scene, raw, eaves, hit) {
   const awnC = AWN.map((c) => { const q = new T.Color(c); return [q.r, q.g, q.b] })
   return {
     cells, kinds,
+    boards(list) { shown.clear(); cache.clear(); for (const s of list) { const k = key(s.x, s.z); (shown.get(k) || shown.set(k, []).get(k)).push(s) } },
     update(eye, now = false) {
       const moved = Math.hypot(eye.x - px, eye.z - pz) > 5 || Math.abs(eye.y - py) > 5
       if (!moved && !pend && !now) return

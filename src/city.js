@@ -43,6 +43,12 @@ function packedGeo(d) {
   return g
 }
 
+// Контуры соседних домов местами заходят друг на друга: бак одного дома не должен стоять в надстройке другого
+export function apart(tankMats, nTank, boxMats, nBox) {
+  const C = 20, g = new Map(), key = (x, z) => Math.floor(x / C) * 4096 + Math.floor(z / C); for (let i = 0; i < nBox; i++) { const o = i * 16, k = key(boxMats[o + 12], boxMats[o + 14]); (g.get(k) || g.set(k, []).get(k)).push(o) }
+  let n = 0; for (let i = 0; i < nTank; i++) { const q = i * 16, x = tankMats[q + 12], y = tankMats[q + 13], z = tankMats[q + 14]; let bad = false; for (let a = -1; a < 2 && !bad; a++) for (let b = -1; b < 2 && !bad; b++) for (const o of g.get(key(x + a * C, z + b * C)) || []) { const w = Math.hypot(boxMats[o], boxMats[o + 2]), d = Math.hypot(boxMats[o + 8], boxMats[o + 10]), dx = x - boxMats[o + 12], dz = z - boxMats[o + 14], u = Math.max(0, Math.abs(dx * boxMats[o] + dz * boxMats[o + 2]) / w - w / 2), v = Math.max(0, Math.abs(dx * boxMats[o + 8] + dz * boxMats[o + 10]) / d - d / 2); if (u * u + v * v < 0.49 && y < boxMats[o + 13] + 2.6 && boxMats[o + 13] < y + 2.5) { bad = true; break } } if (!bad) { tankMats.copyWithin(n * 16, q, q + 16); n++ } }
+  return n
+}
 export function mountBuildings(scene, workerResults, wallM, roofM) {
   let nTank = 0, nBox = 0
   for (const r of workerResults) { nTank += r.tankM.length >> 4; nBox += r.boxC.length }
@@ -67,10 +73,11 @@ export function mountBuildings(scene, workerResults, wallM, roofM) {
       }
     }
   }
+  nTank = apart(tankMats, nTank, boxMats, nBox)
   const steel = new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.35 })
   const tankNear = merge([{ geo: new T.CylinderGeometry(0.55, 0.55, 1.5, 10), y: 1.45, c: 0xc8ccd0 }, { geo: new T.ConeGeometry(0.56, 0.25, 10), y: 2.32, c: 0xb8bcc0 }, brick(0, 0.35, 0, 0.9, 0.7, 0.9, 0x6b7078)])
   const tankFar = merge([{ geo: new T.CylinderGeometry(0.55, 0.55, 1.5, 6), y: 1.45, c: 0xc8ccd0 }, brick(0, 0.35, 0, 0.9, 0.7, 0.9, 0x6b7078)])
-  lod(scene, 'tank', steel, { mats: tankMats }, [[140, tankNear], [420, tankFar]], { shadow: 1 })
+  lod(scene, 'tank', steel, { mats: tankMats.subarray(0, nTank * 16) }, [[140, tankNear], [420, tankFar]], { shadow: 1 })
   lod(scene, 'hut', new T.MeshStandardMaterial({ roughness: 0.95 }), { mats: boxMats, colors: boxCols }, [[2200, new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)]], { shadow: 1 })
 }
 

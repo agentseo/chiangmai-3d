@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 // Запас от края полотна до стены: у больших улиц место под тротуар, у переулков — под обочину
+const TURN = 3.1
 const GAP = (k) => (k <= 3 ? 1.2 : k <= 5 ? 0.5 : 0.2)
 const P = (l) => l.map((p) => p[0].toFixed(3) + ' ' + p[1].toFixed(3)).join(','), line = (d) => { const r = []; for (let i = 0; i < d.length; i += 2) r.push([d[i] / 10, d[i + 1] / 10]); return r }
 const closed = (r) => (r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1] ? r : [...r, r[0]])
@@ -22,7 +23,9 @@ export async function clear(houses, roads) {
     // Въезд, который на карте уходит внутрь дома, — это въезд в гараж: дом цел, дорожка кончается у стены
     // На перекрёстке и на изломе улицы машина срезает угол: отступаем там чуть дальше
     const node = new Map(); for (const r of roads) if (r[0] <= 5 && r[2] !== 5) { const p = line(r[4]), d = r[1] / 20 + GAP(r[0]) + 1.4; p.forEach((q, i) => { const k = r[4][i * 2] + ',' + r[4][i * 2 + 1], o = node.get(k) || node.set(k, { q, d: 0, n: 0 }).get(k), a = p[i - 1], b = p[i + 1]; o.d = Math.max(o.d, d); o.n += a && b ? (((q[0] - a[0]) * (b[0] - q[0]) + (q[1] - a[1]) * (b[1] - q[1])) / (Math.hypot(q[0] - a[0], q[1] - a[1]) * Math.hypot(b[0] - q[0], b[1] - q[1]) || 1) < 0.97 ? 2 : 0) : 1 }) }
-    fs.writeFileSync(R + 'k', JSON.stringify([...node.values()].filter((o) => o.n > 1).map((o) => ({ x: o.q[0], z: o.q[1], d: o.d }))))
+    // Тупик: машина разворачивается за 3,1 м до конца (TURN в src/life.js), вокруг этой точки должен пройти корпус пикапа
+    const ends0 = []; for (const r of roads) if (r[0] <= 5 && r[2] !== 5) { const p = line(r[4]); for (const l of [p, [...p].reverse()]) if (node.get(Math.round(l[0][0] * 10) + ',' + Math.round(l[0][1] * 10))?.n === 1) { let s = TURN, i = 1; while (i < l.length - 1 && Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]) < s) { s -= Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]); i++ } const L = Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]) || 1, k = Math.min(1, s / L); ends0.push({ x: l[i - 1][0] + (l[i][0] - l[i - 1][0]) * k, z: l[i - 1][1] + (l[i][1] - l[i - 1][1]) * k, d: 3 + r[1] / 50 }) } }
+    fs.writeFileSync(R + 'k', JSON.stringify([...[...node.values()].filter((o) => o.n > 1).map((o) => ({ x: o.q[0], z: o.q[1], d: o.d })), ...ends0]))
     await db.run(`create table knot as select ST_Buffer(ST_Point(x, z), d, 4) b from read_json('${R}k', format='array')`)
     await db.run(`create table inn as select r.i, ST_Union_Agg(h.g) g from r join h on ST_Intersects(r.g, h.g) where r.k in (6, 13) group by r.i`)
     await db.run(`create table cutr as select r.i, r.k, r.d, r.w, ST_Difference(r.g, inn.g) g from r join inn using (i) where ST_Length(ST_Intersection(r.g, inn.g)) > 1`)

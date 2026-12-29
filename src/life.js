@@ -53,6 +53,7 @@ function writeCarMat(arr, o, x, y, z, yaw, tilt) {
 }
 
 // Сеть улиц: активные рёбра, сортировка вставками, отсечение по пирамиде камеры, 3 уровня LOD
+const TURN = 3.1 // метров от конца тупика до точки разворота; столько же держит свободным tools/clear.mjs
 export function traffic(scene, city, info, count = 3200) {
   const edges = [], from = new Map(), W = [5, 6, 4.5, 2.4, 0.5, 0.6], K = (x, z) => x + ',' + z
   const sigs = []; { const s = city.furn.traffic_signals; for (let i = 0; i < s.length; i += 2) sigs.push([s[i] / 10, s[i + 1] / 10]) }
@@ -106,7 +107,7 @@ export function traffic(scene, city, info, count = 3200) {
     const v = rnd() * sum; let lo = 0, hi = cum.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; cum[m] < v ? (lo = m + 1) : (hi = m) }
     const E = edges[lo], k = pickKind(), K2 = KIND[k]; kindCap[k]++
     tmpC.setHex(K2.c[(rnd() * K2.c.length) | 0])
-    const c = { k, E, s: rnd() * E.len, v: 6, lane: (rnd() * lanes(E).length) | 0, side: 0, x: 0, y: 0, z: 0, tilt: 0, yaw: 0, len: K2.len, vmax: (k === 'scooter' ? 11 : 9.5) * (0.8 + rnd() * 0.4), cr: tmpC.r, cg: tmpC.g, cb: tmpC.b, r: rnd(), j: 2 }
+    const c = { k, E, s: Math.min(E.len / 2, TURN) + rnd() * Math.max(0, E.len - 2 * TURN), v: 6, lane: (rnd() * lanes(E).length) | 0, side: 0, x: 0, y: 0, z: 0, tilt: 0, yaw: 0, len: K2.len, vmax: (k === 'scooter' ? 11 : 9.5) * (0.8 + rnd() * 0.4), cr: tmpC.r, cg: tmpC.g, cb: tmpC.b, r: rnd(), j: 2 }
     c.side = lanes(E)[c.lane]; addCarToEdge(E, c); cars.push(c)
   }
   const m = painted('car', { paint: true, flood: 0.06, roughness: 0.38, metalness: 0.25 }), mesh = {}
@@ -120,6 +121,8 @@ export function traffic(scene, city, info, count = 3200) {
     })
   }
   // Предрасчёт весов переходов на перекрёстках (без .filter/.map на каждый выезд машины)
+  // Тупик: дальше ехать некуда, только назад. Разворот — за полкорпуса до конца, иначе бампер окажется в стене
+  const dead = (E) => (E.dead ??= !(from.get(E.e) || []).some((q) => q.e !== E.s)), endOf = (c) => (dead(c.E) ? c.E.len - Math.min(c.E.len / 2, TURN) : c.E.len)
   const nextEdge = (E) => {
     let plan = E.nextPlan
     if (!plan) {
@@ -154,7 +157,7 @@ export function traffic(scene, city, info, count = 3200) {
         }
         if (stop && c.s < elen - 9) gap = Math.min(gap, elen - 9.5 - c.len * 0.5 - c.s)
         let want = c.vmax * slowK
-        if (c.s > elen - 10 && !stop) want *= 0.75
+        if (c.s > elen - 10 && !stop) want = dead(E) ? Math.min(want, 2.5) : want * 0.75
         if (gap < 1e8) want = Math.min(want, Math.max(0, gap * 0.75))
         let dv = want - c.v; if (dv < -9 * dt) dv = -9 * dt; else if (dv > 2.4 * dt) dv = 2.4 * dt
         c.v += dv; if (c.v > 0) c.s += c.v * dt
@@ -162,10 +165,10 @@ export function traffic(scene, city, info, count = 3200) {
     }
     for (let ci = 0; ci < cars.length; ci++) {
       const c = cars[ci]
-      if (c.s >= c.E.len) {
+      if (c.s >= endOf(c)) {
         const E = c.E, n = nextEdge(E) || edges[(rnd() * edges.length) | 0]
         remCarFromEdge(E, c)
-        c.s = Math.min(c.s - E.len, n.len * 0.9); c.E = n
+        c.s = n.e === E.s && n.s === E.e ? Math.min(Math.max(0, E.len - c.s), n.len * 0.9) : dead(E) ? Math.min(TURN, n.len / 2) : Math.min(c.s - E.len, n.len * 0.9); c.E = n
         const ls = lanes(n); if (c.lane >= ls.length) c.lane = ls.length - 1
         if (rnd() < 0.25) c.lane = (rnd() * ls.length) | 0
         addCarToEdge(n, c)
@@ -216,7 +219,9 @@ export function traffic(scene, city, info, count = 3200) {
       const ex = eye.x, ey = eye.y, ez = eye.z
       for (let ci = 0; ci < cars.length; ci++) {
         const c = cars[ci], pts = c.E.pts, lim = 3300 + c.E.len
-        if (Math.abs(pts[0] - ex) > lim || Math.abs(pts[1] - ez) > lim) continue
+        if (Math.abs(pts[0] - ex) > lim || Math.abs(pts[1] - ez) > lim) { c.old = true; continue }
+        // Издалека машину не двигали: ставим сразу на место, иначе она поплывёт туда напрямик через дома
+        if (c.old) { c.old = false; pos(c, dt, true) }
         const dx0 = c.x - ex, dz0 = c.z - ez, d20 = dx0 * dx0 + dz0 * dz0
         const nearRough = d20 < 440 * 440
         if (nearRough) pos(c, dt, false)
@@ -447,7 +452,7 @@ export function signs(scene, list, renderer = null) {
   }
 
   return {
-    count: all.length,
+    count: all.length, all,
     update(e, allNow = false) {
       if (e.y > 170) { if (im.count) im.count = 0; pending.length = 0; eye.set(1e9, 0, 0); return }
       const moved = allNow || e.distanceTo(eye) >= 12

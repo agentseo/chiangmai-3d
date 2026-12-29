@@ -137,7 +137,7 @@ export function buildHitGrid(raw, extraPolys) {
   let totalPts = raw.bCoords.length >> 1
   for (let i = 0; i < ne; i++) totalPts += extraPolys[i][1].length
   const px = new Float32Array(totalPts), pz = new Float32Array(totalPts)
-  const off = new Uint32Array(total + 1), hArr = new Float32Array(total)
+  const off = new Uint32Array(total + 1), hArr = new Float32Array(total), low = new Float32Array(total) // low — низ препятствия: под перекрытием можно пройти
   const box = new Float32Array(total * 4) // minX, maxX, minZ, maxZ
   const grid = new Map()
   const addCell = (id, a, b, c, d) => {
@@ -162,8 +162,8 @@ export function buildHitGrid(raw, extraPolys) {
     addCell(i, a, b, c, d)
   }
   for (let e = 0; e < ne; e++) {
-    const id = nb + e, [h, ring] = extraPolys[e]
-    off[id] = pt; hArr[id] = h
+    const id = nb + e, [h, ring, y0 = 0] = extraPolys[e]
+    off[id] = pt; hArr[id] = h; low[id] = y0
     let a = 1e9, b = -1e9, c = 1e9, d = -1e9
     for (let j = 0; j < ring.length; j++) {
       const x = ring[j][0], z = ring[j][1]
@@ -177,12 +177,13 @@ export function buildHitGrid(raw, extraPolys) {
   // Переводим массивы ячеек в компактные Int32Array
   for (const [k, arr] of grid) grid.set(k, new Int32Array(arr))
   const hitRes = { h: 0 }
-  const hit = (x, z, y = 1) => {
+  // up — рост того, кто проходит: что висит выше y + up, не мешает. Без up препятствие считается от земли
+  const hit = (x, z, y = 1, up = 1e9) => {
     const cell = grid.get(Math.floor(x / 40) * 4096 + Math.floor(z / 40))
     if (!cell) return null
     for (let ci = 0; ci < cell.length; ci++) {
       const id = cell[ci]
-      if (y >= hArr[id]) continue
+      if (y >= hArr[id] || low[id] >= y + up) continue
       const o4 = id * 4
       if (x < box[o4] || x > box[o4 + 1] || z < box[o4 + 2] || z > box[o4 + 3]) continue
       const s = off[id], e = off[id + 1]

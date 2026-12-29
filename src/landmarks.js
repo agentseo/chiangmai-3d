@@ -88,22 +88,24 @@ const hulls = new Map(), hull = (g) => {
   const l = [...m.values()].sort((p, q) => p[0] - q[0] || p[1] - q[1]), half = (s) => { const o = []; for (const p of s) { while (o.length > 1 && (o.at(-1)[0] - o.at(-2)[0]) * (p[1] - o.at(-2)[1]) - (o.at(-1)[1] - o.at(-2)[1]) * (p[0] - o.at(-2)[0]) <= 1e-9) o.pop(); o.push(p) } o.pop(); return o }
   const h = [...half(l), ...half([...l].reverse())]; hulls.set(g, h); return h
 }
-// Препятствия берём из самих моделей: [высота, контур]. Деталь мешает, если стоит на земле или опирается на другую такую же;
+// Препятствия берём из самих моделей: [верх, контур, низ]. Деталь мешает, если стоит на земле или опирается на другую такую же;
 // висящие части (карнизы, крыши портиков, вывески) проходу не мешают.
 function solidsOf(kit) {
   const parts = kit.p.filter((p) => !p.rx && !p.rz).flatMap((p) => {
     // Стена с проёмами: проёмы свободны, твёрдые только простенки между ними
     const sh = p.geo.parameters?.shapes, holes = sh?.holes || []
-    if (holes.length) { const X = (l) => l.map((v) => v.x), at = X(sh.getPoints()), a = Math.min(...at), b = Math.max(...at), top = Math.max(...sh.getPoints().map((v) => v.y)), d = p.geo.parameters.options.depth, gap = holes.filter((h) => Math.min(...h.getPoints().map((v) => v.y)) < 0.9).map((h) => X(h.getPoints())).map((l) => [Math.min(...l), Math.max(...l)]).sort((u, v) => u[0] - v[0]); let u = a; const out = []; for (const [g0, g1] of [...gap, [b, b]]) { if (g0 - u > 0.05) out.push({ ...p, geo: brick((u + g0) / 2, top / 2, d / 2, g0 - u, top, d, 0).geo.clone().scale(g0 - u, top, d).translate((u + g0) / 2, top / 2, d / 2) }); u = g1 } return out }
+    if (holes.length) { const X = (l) => l.map((v) => v.x), at = X(sh.getPoints()), a = Math.min(...at), b = Math.max(...at), ys = sh.getPoints().map((v) => v.y), low = Math.min(...ys), top = Math.max(...ys) - low, my = low + top / 2, d = p.geo.parameters.options.depth, gap = holes.filter((h) => Math.min(...h.getPoints().map((v) => v.y)) < 0.9).map((h) => X(h.getPoints())).map((l) => [Math.min(...l), Math.max(...l)]).sort((u, v) => u[0] - v[0]); let u = a; const out = []; for (const [g0, g1] of [...gap, [b, b]]) { if (g0 - u > 0.05) out.push({ ...p, geo: brick((u + g0) / 2, my, d / 2, g0 - u, top, d, 0).geo.clone().scale(g0 - u, top, d).translate((u + g0) / 2, my, d / 2) }); u = g1 } return out }
     return [p]
   }).map((p) => {
     p.geo.boundingBox || p.geo.computeBoundingBox(); const b = p.geo.boundingBox, sx = p.sx ?? 1, sy = p.sy ?? 1, sz = p.sz ?? 1, c = Math.cos(p.ry || 0), s = Math.sin(p.ry || 0), at = (x, z) => [(p.x || 0) + x * sx * c + z * sz * s, (p.z || 0) - x * sx * s + z * sz * c]
     const y = p.y || 0, mx = (b.min.x + b.max.x) / 2, mz = (b.min.z + b.max.z) / 2
     return { y0: y + b.min.y * sy, y1: y + b.max.y * sy, mid: at(mx, mz), ring: (k) => hull(p.geo).map(([x, z]) => at(mx + (x - mx) * k, mz + (z - mz) * k)) }
   }).filter((p) => p.y1 > 1).sort((p, q) => p.y0 - q.y0), out = []
-  for (const p of parts) { if (p.y0 < 1.3) out.push([p.y1, p.ring(1)]); else if (out.some(([h, r]) => h > p.y0 - 0.7 && inside(...p.mid, r))) out.push([p.y1, p.ring(0.85)]) }
+  for (const p of parts) { if (p.y0 < 1.3) out.push([p.y1, p.ring(1), 0]); else if (out.some(([h, r]) => h > p.y0 - 0.7 && inside(...p.mid, r))) out.push([p.y1, p.ring(0.85), p.y0]) }
   return out
 }
+// Для проверок и сборки данных: те же стены без сцены
+export const markSolids = (city) => Object.values(ART).flatMap((f) => f(city).filter((k) => !k.open && !k.near).flatMap(solidsOf))
 export function landmarks(scene, city) {
   const m = painted('mark', { flood: 0.32, decay: 24, roughness: 0.8 }), solid = []
   const place = (parts, name) => { const s = new T.Mesh(merge(parts), m); s.castShadow = s.receiveShadow = true; s.name = 'mark:' + name; s.geometry.computeBoundingSphere(); return s }
