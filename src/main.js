@@ -22,6 +22,7 @@ import { bridges } from './bridges.js'
 import { malls, TOWER } from './malls.js'
 import { weather, WEATHER } from './weather.js'
 import { cityMap } from './map.js'
+import { walks } from './walks.js'
 import { newYear, NEWYEAR } from './newyear.js'
 import { kindName } from './kinds.js'
 import { t, cur, LANGS, nameOf, onLang, setLang, apply, PLACE, GATE } from './i18n.js'
@@ -210,7 +211,7 @@ async function start() {
   const small = matchMedia('(max-width:760px),(max-height:520px)'), sheet = (n) => { for (const k of ['mtop', 'mdock']) { const v = k === n && !cls.contains(k); cls.toggle(k, v); $('#' + k).setAttribute('aria-expanded', v) } if (small.matches && !cls.contains('mtop')) { $('#found').hidden = true; $('#q').blur() } }
   $('#mtop').onclick = () => sheet('mtop'); $('#mdock').onclick = () => sheet('mdock'); canvas.addEventListener('pointerdown', () => sheet('')); $('#dock').addEventListener('click', (e) => e.target.closest('#spots button') && sheet('')); $('#modes').addEventListener('click', (e) => e.target.closest('button') && !e.target.closest('#names,#sound,#lant') && sheet(''))
   canvas.addEventListener('pointerup', (e) => e.pointerType !== 'mouse' && cls.add('once'))
-  $('#walk').onclick = () => { ctl.setMode(ctl.mode === 'fly' ? 'walk' : 'fly'); ctl.lock() }; $('#tour').onclick = () => (ctl.tour ? stopTour() : ctl.startTour())
+  $('#walk').onclick = () => { ctl.setMode(ctl.mode === 'fly' ? 'walk' : 'fly'); ctl.lock() }; $('#tour').onclick = () => { if (ctl.tour) return stopTour(); guide.end(); ctl.startTour() }
   // ── Новый год: десять секунд до полуночи, потом салют, пока режим включён ──
   const ticker = (s, big) => { const e = $('#count'); e.textContent = s; e.className = big ? 'big' : ''; e.hidden = !s }
   const PARTY = { en: 'Chiang Mai Countdown', th: 'เคาท์ดาวน์เชียงใหม่', ru: 'Новый год в Чиангмае', x: 1833, z: 73, facts: NEWYEAR }
@@ -218,7 +219,7 @@ async function start() {
   const pickHour = (h) => { if (ny.on) { ny.skip(); clearTimeout(partyT); ticker('') } setHour(h) }
   // back: праздник из ссылки. Место и час там уже заданы; отсчёт нужен, только если ссылку сняли до полуночи
   const setParty = (v, back = false) => {
-    $('#ny').setAttribute('aria-pressed', v); clearTimeout(partyT); ticker(''); air.party = v
+    $('#ny').setAttribute('aria-pressed', v); clearTimeout(partyT); ticker(''); air.party = v; if (v && !back) guide.end()
     if (!v) { ny.stop(); setHour(hour); if (shown === PARTY) hideCard(); return }
     const count = !back || hour > 23.9; setHour(count ? 23.99 : qs.get('hour') === null ? 0 : hour); if (!back) { stopTour(); go([1874, 13, 268], [1838, 40, 70]); if (!small.matches) card(PARTY) }
     ny.start(count ? 12 : 0, { onTick: (n) => ticker(String(n), true), onMidnight: () => { setHour(0); ticker(t('happy').replace('{y}', cur() === 'th' ? ny.year + 543 : ny.year)); partyT = setTimeout(() => ticker(''), 7000) } })
@@ -243,19 +244,20 @@ async function start() {
   // Начало статьи до конца предложения. В тайском предложения делит пробел
   const brief = (s) => { if (s.length <= 340) return s; const c = s.slice(0, 340), i = Math.max(...[...c.matchAll(/[.!?](?=\s+[\p{Lu}\p{Lo}])/gu)].map((m) => m.index + 1), 0); return i > 90 ? c.slice(0, i) : c.slice(0, Math.max(c.lastIndexOf(' '), 1)).replace(/[,;:(\s]+$/, '') + '…' }
   async function card(p) {
-    const el = $('#card'), id = ++cardId; el.hidden = false; shown = p; el.querySelector('h2').textContent = nameOf(p); el.querySelector('.th').textContent = others(p); const tx = el.querySelector('p'), a = el.querySelector('a'), im = el.querySelector('img'), own = el.querySelector('small'); tx.lang = cur(); tx.textContent = ''; if (p.no !== undefined) kinds().then((s) => { if (id === cardId) tx.textContent = kindName(s[p.no], LANGS.indexOf(cur())) }); a.hidden = im.hidden = own.hidden = true; im.onload = null; im.removeAttribute('src')
+    if (!p.story) guide.end()
+    const el = $('#card'), id = ++cardId; el.hidden = false; shown = p; el.querySelector('h2').textContent = nameOf(p); el.querySelector('.th').textContent = others(p); const tx = el.querySelector('p'), a = el.querySelector('a'), im = el.querySelector('img'), own = el.querySelector('small'); tx.lang = cur(); tx.textContent = ''; if (p.story) tx.textContent = p.story[LANGS.indexOf(cur())]; if (p.no !== undefined) kinds().then((s) => { if (id === cardId) tx.textContent = kindName(s[p.no], LANGS.indexOf(cur())) }); a.hidden = im.hidden = own.hidden = true; im.onload = null; im.removeAttribute('src')
     // Факты лежат у нас (web/facts.json), поэтому читаются и без Википедии
     const li = el.querySelector('ul'), more = el.querySelector('h3'); li.replaceChildren(); li.hidden = more.hidden = true; el.scrollTop = 0
-    ;(p.facts ? Promise.resolve({ [p.en]: p.facts }) : facts()).then((d) => { const l = d[p.en]; if (id !== cardId || !l) return; li.lang = cur(); li.replaceChildren(...l.map((v) => Object.assign(document.createElement('li'), { textContent: v[LANGS.indexOf(cur())] }))); li.hidden = more.hidden = false })
+    if (!p.story) (p.facts ? Promise.resolve({ [p.en]: p.facts }) : facts()).then((d) => { const l = d[p.en]; if (id !== cardId || !l) return; li.lang = cur(); li.replaceChildren(...l.map((v) => Object.assign(document.createElement('li'), { textContent: v[LANGS.indexOf(cur())] }))); li.hidden = more.hidden = false })
     if (!p.wiki) return
     // Нет статьи на выбранном языке — показываем свой пересказ (web/cards.json), фото и ссылка остаются от статьи
-    const said = p.wiki[LANGS.indexOf(cur())] ? '' : (await retold())[p.en]?.[LANGS.indexOf(cur())] || ''; if (id !== cardId) return
-    if (said) { tx.lang = cur(); tx.textContent = said; own.hidden = false }
+    const said = p.story ? p.story[LANGS.indexOf(cur())] : p.wiki[LANGS.indexOf(cur())] ? '' : (await retold())[p.en]?.[LANGS.indexOf(cur())] || ''; if (id !== cardId) return
+    if (said) { tx.lang = cur(); tx.textContent = said; own.hidden = !!p.story }
     const w = [cur(), 'en', 'th', 'ru'].find((l) => p.wiki[LANGS.indexOf(l)]); if (!w) return; const title = p.wiki[LANGS.indexOf(w)]; if (!said) tx.lang = w
     try { const q2 = await fetch(`https://${w}.wikipedia.org/api/rest_v1/page/summary/` + encodeURIComponent(title)); if (!q2.ok) throw Error(q2.status); const j = await q2.json(); if (id !== cardId) return; if (!said) tx.textContent = brief(j.extract || ''); a.href = j.content_urls?.desktop?.page || '#'; a.hidden = !j.content_urls; if (j.thumbnail) { im.onload = () => { if (id === cardId) im.hidden = false }; im.alt = nameOf(p); im.src = j.thumbnail.source } } catch { if (id === cardId && !said) { tx.lang = cur(); tx.textContent = t('offline') } }
   }
   // ── Ссылка на место: где стоим, куда смотрим, время, погода и открытая карточка. Языка в ссылке нет: у каждого свой ──
-  const link = () => { const c = cam.position, u = new URL(location.pathname, location.href), s = u.searchParams; s.set('at', [c.x, c.y, c.z].map((v) => v.toFixed(1)).concat(ctl.yaw.toFixed(3), ctl.pitch.toFixed(3)).join(',')); if (ctl.mode === 'walk') s.set('mode', 'walk'); s.set('hour', String(+hour.toFixed(2))); if (sky_.name !== 'clear') s.set('weather', sky_.name); if (ny.on) s.set('newyear', '1'); if (shown && !shown.facts) s.set('place', shown.en); return u.href.replace(/%2C/g, ',') }
+  const link = () => { const c = cam.position, u = new URL(location.pathname, location.href), s = u.searchParams; s.set('at', [c.x, c.y, c.z].map((v) => v.toFixed(1)).concat(ctl.yaw.toFixed(3), ctl.pitch.toFixed(3)).join(',')); if (ctl.mode === 'walk') s.set('mode', 'walk'); s.set('hour', String(+hour.toFixed(2))); if (sky_.name !== 'clear') s.set('weather', sky_.name); if (ny.on) s.set('newyear', '1'); guide.link(s); if (shown && !shown.facts && !shown.story) s.set('place', shown.en); return u.href.replace(/%2C/g, ',') }
   $('#share').onclick = async () => {
     stopTour(); const url = link(); history.replaceState(null, '', url)
     if (matchMedia('(pointer: coarse)').matches && navigator.share) { try { return await navigator.share({ title: t('title'), url }) } catch (e) { if (e.name === 'AbortError') return } }
@@ -263,6 +265,7 @@ async function start() {
     done ? toast(t('copied'), 2200) : prompt(t('copyit'), url)
   }
   const openLink = () => {
+    const go2 = guide.fromLink(qs); if (go2) { const a = (qs.get('at') || '').split(',').map(Number), own = a.length === 5 && a.every(Number.isFinite); if (own) ctl.put(a.slice(0, 3), a[3], a[4], qs.get('mode') === 'walk' ? 'walk' : 'fly'); guide.begin(...go2, own ? 'stay' : 'set').catch(guide.oops); return }
     const at5 = (qs.get('at') || '').split(',').map(Number), s = tales.spots.find((v) => v.id === qs.get('find')), full = at5.length === 5 && at5.every(Number.isFinite), near = (v) => (full ? Math.hypot(v.x - at5[0], v.z - at5[2]) : 0)
     // Одинаковых названий много: берём ближайшее к точке ссылки, а рядом с ней место с описанием важнее магазина
     const name = qs.get('place'), by = (l) => l.filter((v) => v.en === name).sort((a, b) => near(a) - near(b))[0], p = [by(all), by(shops)].filter(Boolean).sort((a, b) => Math.max(260, near(a)) - Math.max(260, near(b)))[0]
@@ -272,13 +275,15 @@ async function start() {
     else return
     if (p) card(p)
   }
-  const hideCard = () => { $('#card').hidden = true; cardId++; shown = null }; $('#card button').onclick = hideCard
+  const hideCard = () => { $('#card').hidden = true; cardId++; shown = null; guide.end() }; $('#card button').onclick = () => { if (guide.on && ctl.busy()) ctl.cancel(); hideCard() }
   onLang(() => { if (shown) card(shown); if (!found.hidden) q.dispatchEvent(new Event('input')) })
   // ── Карта ──
   const euTmp = new T.Euler()
-  const plan = cityMap(city, { raw: mapRaw, tiersPromise, places: all, shops, cars: cars.cars, player: () => ({ x: cam.position.x, z: cam.position.z, y: cam.position.y, yaw: ctl.tour || ctl.busy() ? euTmp.setFromQuaternion(cam.quaternion, 'YXZ').y : ctl.yaw }), pick: (p) => { openMap(false); pick(p) }, go: (x, z) => { openMap(false); if (ctl.mode === 'walk') ctl.land(x, z, undefined, 99); else { const y = Math.max(45, Math.min(180, cam.position.y)), dx = -Math.sin(ctl.yaw), dz = -Math.cos(ctl.yaw); go([x - dx * y, y, z - dz * y], [x, 0, z]) } } })
+  const plan = cityMap(city, { raw: mapRaw, tiersPromise, places: all, shops, cars: cars.cars, player: () => ({ x: cam.position.x, z: cam.position.z, y: cam.position.y, yaw: ctl.tour || ctl.busy() ? euTmp.setFromQuaternion(cam.quaternion, 'YXZ').y : ctl.yaw }), walks: () => guide.lines(), blank: () => guide.choosing, pick: (p) => { if (p.walk) return guide.tap(p); openMap(false); pick(p) }, go: (x, z) => { openMap(false); if (ctl.mode === 'walk') ctl.land(x, z, undefined, 99); else { const y = Math.max(45, Math.min(180, cam.position.y)), dx = -Math.sin(ctl.yaw), dz = -Math.cos(ctl.yaw); go([x - dx * y, y, z - dz * y], [x, 0, z]) } } })
+  const guide = walks({ scene, ctl, level, all, card, hideCard, openMap, map: () => plan, toast, sheet, stopOther: () => { stopTour(); found.hidden = true } })
   let wasLocked = false
-  function openMap(v) { if (v === plan.open) return; if (v) { wasLocked = ctl.locked; ctl.paused = true; ctl.stopTour(); ctl.unlock(); pad.x = pad.y = 0; pad.id = null } plan.show(v); cls.toggle('mapped', v); if (!v) { ctl.paused = false; canvas.focus({ preventScroll: true }); need = 2; if (wasLocked) ctl.lock() } }
+  // free: после карты мышь остаётся свободной, чтобы нажимать кнопки экскурсии
+  function openMap(v, free = false) { if (v === plan.open) return; if (v) { wasLocked = ctl.locked; ctl.paused = true; ctl.stopTour(); ctl.unlock(); pad.x = pad.y = 0; pad.id = null } plan.show(v); cls.toggle('mapped', v); if (!v) { guide.closed(); if (free) wasLocked = false; ctl.paused = false; canvas.focus({ preventScroll: true }); need = 2; if (wasLocked) ctl.lock() } }
   for (const e of document.querySelectorAll('#top,#dock,#card,#marks')) { e.addEventListener('click', (v) => { if (v.detail && v.target.closest('button') && !$('#src').open && !$('#log').open) canvas.focus({ preventScroll: true }) }); e.addEventListener('pointerup', (v) => v.target.type === 'range' && setTimeout(() => canvas.focus({ preventScroll: true }))) }
   $('#mini').onclick = () => openMap(true); $('#map button').onclick = () => openMap(false)
   addEventListener('keydown', (e) => { if ($('#src').open || $('#log').open || e.ctrlKey || e.altKey || e.metaKey) return; const typed = document.activeElement?.tagName === 'INPUT' && document.activeElement.type === 'search'; const f = document.activeElement, game = plan.open || ctl.locked || !f || f === document.body || f === canvas; if (e.code === 'Tab' && !e.shiftKey && game) { e.preventDefault(); if (!e.repeat) openMap(!plan.open); return } if (typed) return; if (e.code === 'KeyM' && !e.repeat) openMap(!plan.open); else if (e.code === 'Escape' && plan.open) { wasLocked = false; openMap(false) } else if (/^(Digit[123]|KeyN)$/.test(e.code) && !plan.open) { const [h, n] = { 1: [11, 'day'], 2: [17.35, 'sunset'], 3: [20, 'evening'], N: [1, 'night'] }[e.code.at(-1)]; pickHour(h); toast(t(n)) } else if (e.code === 'Digit4' && !plan.open && !e.repeat) { const n = WEATHER[(WEATHER.indexOf(sky_.name) + 1) % WEATHER.length]; setWeather(n); toast(t(n)) } })
@@ -354,16 +359,16 @@ async function start() {
   const loop = (now) => {
     requestAnimationFrame(loop); const dt = Math.min(0.1, (now - last) / 1000); last = now
     if (document.hidden) return; if (plan.open) { slow = 0; roar.update([], cam, 0.05, false); ny.quiet(); return }
-    ctl.move(dt); frame(dt, (now - T0) / 1000); labels()
+    ctl.move(dt); guide.update(cam.position.x, cam.position.z); frame(dt, (now - T0) / 1000); labels()
     if (dt < 0.032) warmer.stepIdle()
     const movedMini = Math.abs(cam.position.x - mpx) > 0.4 || Math.abs(cam.position.z - mpz) > 0.4 || Math.abs(ctl.yaw - myaw) > 0.01
     if (++tick % (movedMini ? 3 : 10) === 0) { mpx = cam.position.x; mpz = cam.position.z; myaw = ctl.yaw; plan.drawMini() }
-    if (tick % 20 === 0) { if (shown && !ctl.busy() && Math.hypot(shown.x - cam.position.x, shown.z - cam.position.z) > 260) hideCard(); const n = cam.position.y < 260 ? streetAt(cam.position.x, cam.position.z) : ''; if (n !== place) $('#where').textContent = place = n }
+    if (tick % 20 === 0) { if (shown && !shown.story && !ctl.busy() && Math.hypot(shown.x - cam.position.x, shown.z - cam.position.z) > 260) hideCard(); const n = cam.position.y < 260 ? streetAt(cam.position.x, cam.position.z) : ''; if (n !== place) $('#where').textContent = place = n }
     slow = slow * 0.97 + dt * 0.03
     if (now - T0 > 4000) { if (slow > 0.034 && scale > 0.75) { scale = Math.max(0.75, scale - 0.25); fails++; slow = 0.016; calmT = now; size() } else if (slow < 0.02 && scale < cap && fails < 3 && now - calmT > 10000) { scale = Math.min(cap, scale + 0.25); calmT = now; size() } }
   }
   requestAnimationFrame(loop)
-  Object.assign(window, { cm: { late: U.late, ny, setParty, st, port, roar, turf, detail, boards: sg.all, ray: () => new T.Raycaster(), tales, level, lots, holy, folk, weather: sky_, setWeather, cars, cam, ctl, scene, r, setHour, go, hit, wall, onRoad, map: plan, openMap, city, all, setLang } })
+  Object.assign(window, { cm: { guide, late: U.late, ny, setParty, st, port, roar, turf, detail, boards: sg.all, ray: () => new T.Raycaster(), tales, level, lots, holy, folk, weather: sky_, setWeather, cars, cam, ctl, scene, r, setHour, go, hit, wall, onRoad, map: plan, openMap, city, all, setLang } })
   async function shots() {
     let t = 10; for (const s of qs.get('shots').split('|').filter((q2) => q2.includes(':'))) { const [n, v] = s.split(':'), a = v.split(',').map(Number); cam.fov = a[7] || 48; cam.updateProjectionMatrix(); setHour(a[6]); cam.position.set(a[0], a[1], a[2]); cam.lookAt(a[3], a[4], a[5]); sl.visible = !!a[8]; sl.material.uniforms.on.value = a[8] ? 1 : 0; if (a[8]) t = 95; setWeather(WEATHER[a[9] || 0], true); await new Promise((q2) => setTimeout(q2, 60)); need = 4; const t0 = performance.now(); for (let i = 0; i < 12; i++) { if (a[10] && i === 11) sky_.strike(cam.position, cam.getWorldDirection(v3)); frame(0.05, (t += 0.05)) } const gx = r.getContext(), px = new Uint8Array(4); gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); const ms = (performance.now() - t0) / 12; r.info.autoReset = false; r.info.reset(); frame(0.05, (t += 0.05)); const { calls, triangles } = r.info.render; r.info.autoReset = true; const b = await new Promise((q2) => canvas.toBlob(q2, 'image/jpeg', 0.93)); await fetch('/shot/' + n + '.jpg', { method: 'POST', body: b }); await say(`${n}: ${ms.toFixed(1)} мс/кадр, вызовов ${calls}, треугольников ${(triangles / 1e6).toFixed(2)} млн`) }
     if (qs.has('perf')) { const groups = {}; scene.traverse((o) => { if (o.isMesh || o.isLineSegments) { const k = o.name.replace(/\d$/, '') || (o.isInstancedMesh ? 'inst' : o.material.customProgramCacheKey?.().slice(0, 9) || 'mesh'); (groups[k] ||= []).push(o) } }); const gx = r.getContext(), px = new Uint8Array(4), time = (sh) => { let t0; for (let i = 0; i < 13; i++) { if (i === 3) { gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); t0 = performance.now() } need = 0; r.shadowMap.needsUpdate = sh; U.time.value += 0.01; r.setRenderTarget(post.raw); r.clear(); r.render(scene, cam); post.finish() } gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); return ((performance.now() - t0) / 10).toFixed(1) }; await say('PERF с тенями ' + time(true) + ', без обновления теней ' + time(false)); for (const [k, l] of Object.entries(groups)) { const on = l.filter((o) => o.visible); on.forEach((o) => (o.visible = false)); const v = time(false); on.forEach((o) => (o.visible = true)); await say('  без ' + k + ' ' + v) } }

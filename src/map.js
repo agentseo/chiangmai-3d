@@ -3,7 +3,7 @@ import { t as tr, nameOf, street, onLang } from './i18n.js'
 // Плоская карта: растр строится в воркере на OffscreenCanvas (0 мс при старте), векторные ячейки — лениво при сильном зуме.
 const CELL = 400, S = 0.75, C = { land: '#2a211b', green: '#3c5232', yard: '#4b3a28', water: '#3f8696', house: '#6b5545', road: '#a58c6c', big: '#e2c594', wall: '#d2764a', temple: '#f0b64a', text: '#fdf3e1', dim: '#cdb897' }
 
-export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, pick, go }) {
+export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, pick, go, walks = () => [], blank = () => false }) {
   const [x0, z0, x1, z1] = city.box
   let tiers = null, dirty = false, open = false, spots = []
   tiersPromise.then((t) => { tiers = t; dirty = true; drawMini(true) }).catch(() => {
@@ -70,6 +70,10 @@ export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, 
     c.globalAlpha = 1; c.fillStyle = C.house; for (const q of vis) c.fill(q.house); c.fillStyle = C.temple; for (const q of vis) c.fill(q.temple); c.fillStyle = C.wall; c.strokeStyle = C.wall; c.lineWidth = 1.5 / s; c.fill(glob.wall); c.stroke(glob.wall)
   }
   const arrow = (c, k) => { c.beginPath(); c.moveTo(0, -9 * k); c.lineTo(6.5 * k, 7 * k); c.lineTo(0, 3.5 * k); c.lineTo(-6.5 * k, 7 * k); c.closePath(); c.fillStyle = '#fff'; c.strokeStyle = '#1c100c'; c.lineWidth = 2 * k; c.stroke(); c.fill() }
+  // ── Экскурсии: линия по улицам в тёмной кайме, поверх неё номера точек ──
+  const paths = new Map(), pathOf = (w) => paths.get(w.id) || paths.set(w.id, w.legs.map((l) => { const p = new Path2D(); for (let i = 0; i < l.length; i += 2) i ? p.lineTo(l[i] / 10, l[i + 1] / 10) : p.moveTo(l[i] / 10, l[i + 1] / 10); return p })).get(w.id)
+  const track = (c, w, k) => { c.lineCap = c.lineJoin = 'round'; c.globalAlpha = w.faint ? 0.35 : 1; for (const [col, b] of [['#1c100c', 7], [w.color, 4]]) { c.strokeStyle = col; c.lineWidth = b / k; for (const p of pathOf(w)) c.stroke(p) } c.globalAlpha = 1 }
+  const badge = (c, x, y, w, i, r) => { c.globalAlpha = w.faint ? 0.45 : 1; c.beginPath(); c.arc(x, y, i === w.now ? r * 1.25 : r, 0, 7); c.fillStyle = i === w.now ? '#fff' : w.color; c.fill(); c.lineWidth = r * 0.2; c.strokeStyle = '#1c100c'; c.stroke(); c.fillStyle = '#1c100c'; c.font = `700 ${r * 1.25}px "Segoe UI",sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(i + 1, x, y + r * 0.06); c.globalAlpha = 1 }
   // ── Мини-карта: поворачивается вместе со взглядом ──
   const mini = document.querySelector('#mini canvas'), mc = mini.getContext('2d'); let ms = 0.5, top = places.filter((p) => p.rank >= 1.5), coneGrad = null, coneN = 0
   function drawMini(force = false) {
@@ -83,6 +87,7 @@ export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, 
       const a0 = Math.max(x0, p.x - R * 1.45), b0 = Math.max(z0, p.z - R * 1.45), a1 = Math.min(x1, p.x + R * 1.45), b1 = Math.min(z1, p.z + R * 1.45)
       mc.imageSmoothingQuality = 'low'
       if (a1 > a0 && b1 > b0) mc.drawImage(im, (a0 - x0) * f, (b0 - z0) * f, (a1 - a0) * f, (b1 - b0) * f, a0, b0, a1 - a0, b1 - b0)
+      for (const w of walks()) track(mc, w, k / d)
       if (ms > 0.2) {
         const w = (2.6 / k) * d * 0.5
         for (let i = 0; i < cars.length; i++) {
@@ -97,6 +102,7 @@ export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, 
       if ((x - half) ** 2 + (y - half) ** 2 > half * half) continue
       mc.beginPath(); mc.arc(x, y, 3.4 * d, 0, 7); mc.fillStyle = C.temple; mc.fill(); mc.lineWidth = 1.2 * d; mc.strokeStyle = '#1c100c'; mc.stroke()
     }
+    for (const w of walks()) w.at.forEach(([X, Z], i) => { const a = (X - p.x) * k, b = (Z - p.z) * k, x = half + a * cs - b * sn, y = half + a * sn + b * cs; const l = Math.hypot(x - half, y - half), e = half - 10 * d; if (l < e) badge(mc, x, y, w, i, 7.5 * d); else if (i === w.now + 1) badge(mc, half + ((x - half) * e) / l, half + ((y - half) * e) / l, w, i, 7.5 * d) })
     mc.translate(half, half)
     if (!coneGrad || coneN !== n) { coneN = n; coneGrad = mc.createRadialGradient(0, 0, 0, 0, 0, n * 0.34); coneGrad.addColorStop(0, 'rgba(255,240,205,.5)'); coneGrad.addColorStop(1, 'rgba(255,240,205,0)') }
     mc.fillStyle = coneGrad; mc.beginPath(); mc.moveTo(0, 0); mc.arc(0, 0, n * 0.34, -Math.PI / 2 - 0.72, -Math.PI / 2 + 0.72); mc.fill(); arrow(mc, d * 0.95)
@@ -111,8 +117,11 @@ export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, 
     const d = size(), w = cv.width, h = cv.height, s = view.s * d, ax = view.x - w / 2 / s, az = view.z - h / 2 / s
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#1c1511'; c.fillRect(0, 0, w, h); c.setTransform(s, 0, 0, s, -ax * s, -az * s)
     if (tiers && s < S * 1.15) { c.imageSmoothingQuality = 'high'; c.drawImage(tiers[0], x0, z0, x1 - x0, z1 - z0) } else world(c, s, ax, az, ax + w / s, az + h / s)
+    const ways = walks().sort((a, b) => a.named - b.named); for (const v of ways) track(c, v, view.s)
     c.setTransform(d, 0, 0, d, 0, 0); const W = w / d, H = h / d, X = (x) => (x - ax) * view.s, Y = (z) => (z - az) * view.s, busy = [[W / 2, 40, W / 2, 32]], fit = (x, y, a, b) => { if (x - a < 4 || x + a > W - 4 || y - b < 4 || y + b > H - 4 || busy.some((q) => Math.abs(q[0] - x) < q[2] + a && Math.abs(q[1] - y) < q[3] + b)) return false; busy.push([x, y, a, b]); return true }
     const text = (t, x, y, col, size, wt = 600) => { c.font = `${wt} ${size}px "Segoe UI","Noto Sans Thai","Leelawadee UI",sans-serif`; c.lineWidth = 3.5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(28,16,12,.88)'; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y) }; c.textAlign = 'center'; c.textBaseline = 'middle'; spots = []
+    for (const v of ways.slice().reverse()) v.at.forEach(([X0, Z0], i) => { const x = X(X0), y = Y(Z0); badge(c, x, y, v, i, 10); if (v.faint) return; busy.push([x, y, 13, 13]); spots.push([x, y, { walk: v.id, i }, 0]) })
+    for (const v of ways) if (v.named) v.at.forEach(([X0, Z0], i) => { const n = v.name(i), x = X(X0), y = Y(Z0) + 21; c.font = '650 14px "Segoe UI","Leelawadee UI","Noto Sans Thai",sans-serif'; const hw = c.measureText(n).width / 2 + 5; if (fit(x, y, hw, 8)) { text(n, x, y, C.text, 14, 650); spots.push([x, y, { walk: v.id, i }, hw]) } })
     const list = places.filter((p) => p.rank >= (view.s > 0.45 ? 1 : 1.5)).sort((a, b) => !!b.top - !!a.top || b.rank - a.rank); for (const p of list) { const x = X(p.x), y = Y(p.z); if (x < 0 || y < 0 || x > W || y > H) continue; const t = nameOf(p), big = p.top ? 15 : 13; c.font = `600 ${big}px "Segoe UI","Leelawadee UI","Noto Sans Thai",sans-serif`; const hw = c.measureText(t).width / 2 + 5; if (busy.some((q) => Math.hypot(q[0] - x, q[1] - y) < 10)) continue; c.beginPath(); c.arc(x, y, p.top ? 5.5 : 4, 0, 7); c.fillStyle = C.temple; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#1c100c'; c.stroke(); spots.push([x, y, p, 0]); if (fit(x, y + 16, hw, 9)) { text(t, x, y + 16, C.text, big); spots.push([x, y + 16, p, hw]) } }
     if (view.s > 0.3) { const near = new Map(); for (const q of streets) { if (q.g < 3 && view.s < 1.1) break; const x = X(q.x), y = Y(q.z); if (x < 0 || y < 0 || x > W || y > H) continue; const f = q.g === 3 ? 13 : 12; c.font = `500 ${f}px "Segoe UI","Noto Sans Thai","Leelawadee UI",sans-serif`; const nm = street(q.n), l = c.measureText(nm).width, was = near.get(nm) || []; if (l > q.l * view.s * 1.6 || was.some((v) => Math.hypot(v[0] - x, v[1] - y) < 340)) continue; const a = Math.abs(Math.cos(q.t)) * l / 2 + 8, b = Math.abs(Math.sin(q.t)) * l / 2 + 8; if (!fit(x, y, a, b)) continue; was.push([x, y]); near.set(nm, was); c.save(); c.translate(x, y); c.rotate(q.t); text(nm, 0, 0, C.dim, f, 500); c.restore() } }
     if (view.s > 2.2) for (const q of shops) { const x = X(q.x), y = Y(q.z); if (x < 0 || y < 0 || x > W || y > H) continue; c.font = '500 12px "Segoe UI","Noto Sans Thai",sans-serif'; const l = c.measureText(q.en).width / 2 + 4; if (fit(x, y, l, 8)) { text(q.en, x, y, '#ffd9b0', 12, 500); spots.push([x, y, q, l]) } }
@@ -120,13 +129,17 @@ export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, 
   }
   const loop = () => { if (!open) return; if (dirty) draw(); requestAnimationFrame(loop) }
   const show = (v) => { if (v === open) return; open = v; el.hidden = !v; if (v) { const p = player(); view.x = p.x; view.z = p.z; view.s = Math.max(min(), p.y > 250 ? min() : 0.55); limit(); cv.focus({ preventScroll: true }); loop() } }
+  // Линия под пальцем: ближе десяти точек экрана
+  const onLine = (x, z) => { let r = null, d0 = 10 / view.s; for (const w of walks()) for (const l of w.legs) for (let i = 2; i < l.length; i += 2) { const ax = l[i - 2] / 10, az = l[i - 1] / 10, dx = l[i] / 10 - ax, dz = l[i + 1] / 10 - az, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(ax + dx * k - x, az + dz * k - z); if (d < d0) { d0 = d; r = w } } return r }
+  // Показать все точки в части карты, не занятой панелью: отступы слева, сверху, справа, снизу
+  const frame = (l, [a, b, e, f]) => { const X = l.map((p) => p[0]), Z = l.map((p) => p[1]), u0 = Math.min(...X), u1 = Math.max(...X), v0 = Math.min(...Z), v1 = Math.max(...Z), W = cv.clientWidth, H = cv.clientHeight; view.s = Math.max(min(), Math.min(2, (W - a - e) / (u1 - u0), (H - b - f) / (v1 - v0))); view.x = (u0 + u1) / 2 - (a - e) / 2 / view.s; view.z = (v0 + v1) / 2 - (b - f) / 2 / view.s; dirty = true }
   const fingers = new Map(); let moved = 0, gap = 0
   cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 1) moved = 0; gap = 0 })
   const zoom = (k, x, y) => { const b = cv.getBoundingClientRect(), dx = x - b.left - b.width / 2, dy = y - b.top - b.height / 2, s = Math.max(min(), Math.min(6, view.s * k)); view.x += dx / view.s - dx / s; view.z += dy / view.s - dy / s; view.s = s; limit() }
   cv.addEventListener('pointermove', (e) => { const f = fingers.get(e.pointerId); if (!f) return; const dx = e.clientX - f[0], dy = e.clientY - f[1]; fingers.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.abs(dx) + Math.abs(dy); if (fingers.size === 2) { const [a, b] = [...fingers.values()], g = Math.hypot(a[0] - b[0], a[1] - b[1]); if (gap) zoom(g / gap, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); gap = g; moved += 9 } else { view.x -= dx / view.s; view.z -= dy / view.s; limit() } })
-  cv.addEventListener('pointerup', (e) => { const one = fingers.size === 1; fingers.delete(e.pointerId); gap = 0; if (!one || moved > 6) return; const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, s = spots.filter((q) => !q[3] && Math.hypot(q[0] - x, q[1] - y) < 11).sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y))[0] || spots.find((q) => q[3] && Math.abs(q[0] - x) < q[3] && Math.abs(q[1] - y) < 10), X = view.x + (x - b.width / 2) / view.s, Z = view.z + (y - b.height / 2) / view.s; if (s) pick(s[2]); else go(X, Z) }); cv.addEventListener('pointercancel', (e) => fingers.delete(e.pointerId))
+  cv.addEventListener('pointerup', (e) => { const one = fingers.size === 1; fingers.delete(e.pointerId); gap = 0; if (!one || moved > 6) return; const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, s = spots.filter((q) => !q[3] && Math.hypot(q[0] - x, q[1] - y) < 11).sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y))[0] || spots.find((q) => q[3] && Math.abs(q[0] - x) < q[3] && Math.abs(q[1] - y) < 10), X = view.x + (x - b.width / 2) / view.s, Z = view.z + (y - b.height / 2) / view.s; if (s) return pick(s[2]); const w = onLine(X, Z); if (w) pick({ walk: w.id, i: -1 }); else if (!blank()) go(X, Z) }); cv.addEventListener('pointercancel', (e) => fingers.delete(e.pointerId))
   cv.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.0016), e.clientX, e.clientY) }, { passive: false }); addEventListener('resize', () => open && limit(true))
   el.addEventListener('keydown', (e) => { const k = { Equal: 1.4, NumpadAdd: 1.4, Minus: 1 / 1.4, NumpadSubtract: 1 / 1.4 }[e.code], a = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code]; if (k) { view.s *= k; limit() } if (a) { view.x += (a[0] * 90) / view.s; view.z += (a[1] * 90) / view.s; limit(); e.preventDefault() } })
   onLang(() => (dirty = true))
-  return { drawMini, show, get open() { return open }, view }
+  return { drawMini, show, frame, touch: () => (dirty = true), get open() { return open }, view }
 }
