@@ -1,9 +1,15 @@
 import * as T from 'three'
-// Свечение и цветокоррекция. Схема из прежнего проекта автора (optics.js): узкий и широкий ореол, плёночная кривая.
+// Свечение и цветокоррекция. Схема из прежнего проекта автора (optics.js): один полноэкранный треугольник, без лишних обходов сцены.
 export function pipeline(r) {
   const tgt = (o) => new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, depthBuffer: false, ...o })
   const raw = tgt({ depthBuffer: true, samples: 4 }), a = tgt(), b = tgt(), wide = tgt(), tmp = tgt()
-  const scene = new T.Scene(), cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1), quad = new T.Mesh(new T.PlaneGeometry(2, 2)); scene.add(quad); quad.frustumCulled = false
+  const scene = new T.Scene(); scene.matrixWorldAutoUpdate = false
+  const cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1); cam.matrixAutoUpdate = false
+  // Один большой треугольник вместо двух: нет шва по диагонали и лишнего перекрытия пикселей
+  const tri = new T.BufferGeometry()
+  tri.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3))
+  tri.setAttribute('uv', new T.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2))
+  const quad = new T.Mesh(tri); quad.frustumCulled = false; quad.matrixAutoUpdate = false; scene.add(quad)
   const uniforms = { src: { value: null }, texel: { value: new T.Vector2() }, base: { value: raw.texture }, halo: { value: a.texture }, wide: { value: wide.texture }, size: { value: new T.Vector2() }, expo: { value: 1 }, cut: { value: 1 }, warm: { value: 0 } }
   const sh = (f) => new T.ShaderMaterial({ uniforms, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'varying vec2 v;uniform sampler2D src;uniform vec2 texel;' + f })
   const bright = sh('uniform float cut;void main(){vec3 c=min(texture2D(src,v).rgb,vec3(12.));float l=max(c.r,max(c.g,c.b));gl_FragColor=vec4(c*smoothstep(cut,cut*2.2,l),1.);}')
@@ -18,6 +24,10 @@ export function pipeline(r) {
   return {
     uniforms, raw,
     resize(w, h) { uniforms.size.value.set(w, h); for (const [t, k] of [[raw, 1], [a, 3], [b, 3], [wide, 9], [tmp, 9]]) t.setSize(Math.ceil(w / k), Math.ceil(h / k)) },
-    finish() { pass(bright, raw, a); pass(blur, a, b, 1); pass(blur, b, a, 0, 1); pass(blur, a, tmp, 3); pass(blur, tmp, wide, 0, 1); pass(compose, raw, null) },
+    finish() {
+      const shOn = r.shadowMap.enabled; r.shadowMap.enabled = false
+      pass(bright, raw, a); pass(blur, a, b, 1); pass(blur, b, a, 0, 1); pass(blur, a, tmp, 3); pass(blur, tmp, wide, 0, 1); pass(compose, raw, null)
+      r.shadowMap.enabled = shOn
+    },
   }
 }

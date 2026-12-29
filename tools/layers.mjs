@@ -1,1 +1,1 @@
-export const L = { shutter: 0, shopglass: 1, open: 2, balcony: 3, louvre: 4, house: 5, teak: 6, small: 7, condo: 8, condoAC: 9, hotel: 10, curtain: 11, mall: 12, plain: 13, temple: 14, school: 15, parking: 16, houseDoor: 17 }
+export const L = { shutter: 0, shopglass: 1, open: 2, balcony: 3, louvre: 4, house: 5, teak: 6, small: 7, condo: 8, condoAC: 9, hotel: 10, curtain: 11, mall: 12, plain: 13, temple: 14, school: 15, parking: 16, houseDoor: 17, brick: 18, arch: 19 }

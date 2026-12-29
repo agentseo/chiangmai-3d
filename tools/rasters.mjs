@@ -1,9 +1,11 @@
 // Реальные высоты: дома (Google Open Buildings 2.5D), кроны деревьев (Meta/WRI), цвет (Sentinel-2).
-// Читаем по HTTP только нужное окно больших GeoTIFF. Запуск: node tools/rasters.mjs heights|canopy|color
+// Читаем по HTTP только нужное окно больших GeoTIFF. Запуск: node tools/rasters.mjs heights|color [часть из area.mjs: e, n]
+// (без части — первая проба целиком; восток и север докачаны отдельными полосами)
 import { fromUrl } from 'geotiff'
 import proj4 from 'proj4'
 import fs from 'node:fs'
 import net from 'node:net'
+import { PARTS } from './area.mjs'
 net.setDefaultAutoSelectFamilyAttemptTimeout(5000)
 // Медленная сеть: не больше 5 соединений, каждый кусок целиком в память, при обрыве повтор.
 const plainFetch = globalThis.fetch
@@ -22,10 +24,10 @@ globalThis.fetch = async (url, o = {}) => {
   } finally { busy--; wait.shift()?.() }
 }
 setInterval(() => console.log('…', (bytes / 1e6).toFixed(1), 'MB'), 20000).unref()
-const BOX = [98.9565, 18.7715, 99.0035, 18.8125]
+const part = process.argv[3] || '', m = 0.0005, BOX = PARTS[part].map((v, i) => v + (i < 2 ? -m : m))
 const G = 'https://storage.googleapis.com/open-buildings-temporal-data/v1/geotiffs/30da4_2023_06_30/', URLS = { heights: [G + 'tile_MTFlfMc8ZWo.tif', G + 'tile_pE1d0LR99wQ.tif'], color: ['https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/47/Q/MA/2026/12/S2A_47QMA_20261211_0_L2A/TCI.tif'] }
 fs.mkdirSync('data', { recursive: true })
-const job = process.argv[2], urls = process.argv.length > 3 ? process.argv.slice(3) : URLS[job] || []
+const job = process.argv[2], urls = URLS[job] || []
 const utm = '+proj=utm +zone=47 +datum=WGS84 +units=m'
 async function window_(url, crs, name, res, bands) {
   const t0 = Date.now(), tif = await fromUrl(url, { blockSize: 262144, cacheSize: 400, maxRanges: 1 })
@@ -48,7 +50,5 @@ async function window_(url, crs, name, res, bands) {
     console.log(out, width, height, 'range', lo, hi, ((Date.now() - t0) / 1e3).toFixed(0) + 's')
   }
 }
-const merc = 'EPSG:3857'
-if (job === 'heights') for (const [i, u] of urls.entries()) await window_(u, utm, 'height' + i, 2, [0, 1, 2])
-if (job === 'canopy') await window_(urls[0], merc, 'canopy', 1.2, [0])
-if (job === 'color') await window_(urls[0], utm, 'color', 10, [0, 1, 2])
+if (job === 'heights') for (const [i, u] of urls.entries()) await window_(u, utm, 'height' + part + i, 2, [1])
+if (job === 'color') await window_(urls[0], utm, 'color' + part, 10, [0, 1, 2])

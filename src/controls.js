@@ -1,7 +1,7 @@
 import * as T from 'three'
 // Управление как в шутере: мышь — взгляд, WASD — туда, куда смотришь. Пешком и в полёте одинаково.
 const SENS = 0.0021, EYE = 1.7, ease = (k) => k * k * (3 - 2 * k), clamp = T.MathUtils.clamp
-export function controls({ cam, canvas, pad, wall, hit, box, tourPath, on }) {
+export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on }) {
   const keys = new Set(), vel = new T.Vector3(), want = new T.Vector3(), fwd = new T.Vector3(), tgt = new T.Vector3(), e = new T.Euler(0, 0, 0, 'YXZ'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   const c = { mode: 'fly', yaw: 0, pitch: 0, speed: 1, tour: false, locked: false, paused: false }
   let flight = null, tk = 0, vy = 0, drag = null
@@ -33,13 +33,20 @@ export function controls({ cam, canvas, pad, wall, hit, box, tourPath, on }) {
   // Точка прибытия внутри здания поднимается над его крышей
   const above = ([x, y, z]) => { for (let i = 0, o; i < 8 && (o = hit(x, z, y - 1.5)); i++) y = o.h + 5; return [x, y, z] }
   c.go = (p, t, sec = 2.4) => { p = above(p); c.stopTour(); if (c.mode === 'walk') setM('fly'); fly(p, t, sec, false) }
-  const free = (x, z) => { x = clamp(x, box[0] + 2, box[2] - 2); z = clamp(z, box[1] + 2, box[3] - 2); if (ok(x, z)) return [x, z]; for (let q = 1; q < 90; q += 1.5) for (let a = 0; a < 16; a++) { const X = x + Math.cos(a / 2.546) * q, Z = z + Math.sin(a / 2.546) * q; if (ok(X, Z)) return [X, Z] } return [x, z] }
+  const free = (x, z, y) => { x = clamp(x, box[0] + 2, box[2] - 2); z = clamp(z, box[1] + 2, box[3] - 2); if (ok(x, z, y)) return [x, z]; for (let q = 1; q < 90; q += 1.5) for (let a = 0; a < 16; a++) { const X = x + Math.cos(a / 2.546) * q, Z = z + Math.sin(a / 2.546) * q; if (ok(X, Z, y)) return [X, Z] } return [x, z] }
   // Приземлиться в точке и идти пешком, сохранив направление взгляда
-  c.land = (x, z, sec) => { c.stopTour(); flight = null; const [X, Z] = free(x, z), sx = -Math.sin(c.yaw), sz = -Math.cos(c.yaw), far = Math.hypot(X - cam.position.x, Z - cam.position.z, cam.position.y); setM('walk'); fly([X, EYE, Z], [X + sx * 60, EYE, Z + sz * 60], sec ?? clamp(0.35 + far / 260, 0.4, 2), true) }
+  // y — с какой высоты смотреть на место: с карты сверху, иначе от камеры
+  c.land = (x, z, sec, y = cam.position.y) => { c.stopTour(); flight = null; const [X, Z] = free(x, z, y), sx = -Math.sin(c.yaw), sz = -Math.cos(c.yaw), far = Math.hypot(X - cam.position.x, Z - cam.position.z, cam.position.y); setM('walk'); const Y = level.floor(X, Z, y) + EYE; fly([X, Y, Z], [X + sx * 60, Y, Z + sz * 60], sec ?? clamp(0.35 + far / 260, 0.4, 2), true) }
   c.setMode = (m) => { if (m === c.mode && !flight) return; if (c.tour) c.stopTour(); if (flight) { flight = null; sync() } if (m === 'walk') c.land(cam.position.x, cam.position.z); else { setM('fly'); vel.y = 14 } }
+  // Встать точно туда, куда ведёт ссылка: место, взгляд, пешком или в полёте
+  c.put = ([x, y, z], yaw, pitch, mode) => { c.stopTour(); flight = null; vel.set(0, 0, 0); if (mode === 'walk') { [x, z] = free(x, z, y - EYE); y = level.floor(x, z, y) + EYE } else { x = clamp(x, box[0] + 2, box[2] - 2); z = clamp(z, box[1] + 2, box[3] - 2); [x, y, z] = above([x, clamp(y, -6, 2500), z]) } cam.position.set(x, y, z); c.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw)); c.pitch = clamp(pitch, -1.5, 1.5); aim(); setM(mode) }
   c.look = (p, t) => { cam.position.set(...p); cam.lookAt(...t); sync() }
   // ── Движение ──
-  const RING = [...Array(8)].map((_, i) => [Math.cos((i * Math.PI) / 4) * 0.34, Math.sin((i * Math.PI) / 4) * 0.34]), ok = (x, z) => !wall(x, z) && !RING.some(([i, j]) => wall(x + i, z + j)), solid = (x, y, z) => hit(x, z, y - 0.7)
+  const RING = [...Array(8)].map((_, i) => [Math.cos((i * Math.PI) / 4) * 0.34, Math.sin((i * Math.PI) / 4) * 0.34]), ok = (x, z, y) => !wall(x, z, y) && !RING.some(([i, j]) => wall(x + i, z + j, y))
+  // Шаг пешком: стенки тоннеля и выемки, насыпь съезда и перила мостов не пропускают. Кто уже стоит вплотную, может отойти
+  const firm = (x, z, y, f0) => level.pass(x, z, y) && level.floor(x, z, y) >= f0 - 0.9, step = (x, z, X, Z) => { const y = cam.position.y - EYE; if (!ok(X, Z, y)) return false; const f = level.floor(x, z, y), f0 = y < f + 1 ? f : -99, all = (a, b) => RING.every(([i, j]) => firm(a + i, b + j, y, f0)); return all(X, Z) || (!all(x, z) && firm(X, Z, y, f0)) }
+  const shut = (p, x, z) => solid(x, p.y, z) || (!level.pass(x, z, p.y - 1.3) && level.pass(p.x, p.z, p.y - 1.3))
+  const solid = (x, y, z) => hit(x, z, y - 0.7)
   c.move = (dt) => {
     const p = cam.position
     if (c.tour) { const n = tourPath.length; tk += dt; let i = 0, a = tk; while (a > tourPath[i % n][2]) a -= tourPath[i++ % n][2]; const P = (j) => tourPath[(j + n * 9) % n], k = a / P(i)[2], cr = (w) => new T.CatmullRomCurve3([P(i - 1)[w], P(i)[w], P(i + 1)[w], P(i + 2)[w]].map((v) => new T.Vector3(...v)), false, 'centripetal').getPoint((1 + ease(k)) / 3); p.copy(cr(0)); const o = hit(p.x, p.z, p.y - 6); if (o) p.y = o.h + 6; cam.lookAt(cr(1)); return }
@@ -47,16 +54,19 @@ export function controls({ cam, canvas, pad, wall, hit, box, tourPath, on }) {
     aim(); const has = (...k) => (k.some((v) => keys.has(v)) ? 1 : 0), f = has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown') - pad.y, s = has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft') + pad.x, fast = has('ShiftLeft', 'ShiftRight') || Math.hypot(pad.x, pad.y) > 1.25, sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), len = Math.max(1, Math.hypot(f, s))
     if (c.mode === 'walk') {
       want.set((-sy * f + cy * s) / len, 0, (-cy * f - sy * s) / len).multiplyScalar(fast ? 9 : 4); vel.x += (want.x - vel.x) * (1 - Math.exp(-dt * 14)); vel.z += (want.z - vel.z) * (1 - Math.exp(-dt * 14))
-      if (!ok(p.x, p.z)) { const [X, Z] = free(p.x, p.z); p.x = X; p.z = Z }
+      if (!ok(p.x, p.z, p.y - EYE)) { const [X, Z] = free(p.x, p.z, p.y - EYE); p.x = X; p.z = Z }
       // Мелкими шагами: на бегу не проскочить тонкую стену
-      const n = Math.max(1, Math.ceil((Math.hypot(vel.x, vel.z) * dt) / 0.2)); for (let i = 0; i < n; i++) { const dx = (vel.x * dt) / n, dz = (vel.z * dt) / n; if (ok(p.x + dx, p.z)) p.x += dx; else vel.x = 0; if (ok(p.x, p.z + dz)) p.z += dz; else vel.z = 0 }
-      p.x = clamp(p.x, box[0], box[2]); p.z = clamp(p.z, box[1], box[3]); if (keys.has('Space') && p.y <= EYE + 0.001) vy = 4.6; vy -= 13 * dt; p.y += vy * dt; if (p.y <= EYE) { p.y = EYE; vy = 0 } return
+      const n = Math.max(1, Math.ceil((Math.hypot(vel.x, vel.z) * dt) / 0.2)); for (let i = 0; i < n; i++) { const dx = (vel.x * dt) / n, dz = (vel.z * dt) / n; if (step(p.x, p.z, p.x + dx, p.z)) p.x += dx; else vel.x = 0; if (step(p.x, p.z, p.x, p.z + dz)) p.z += dz; else vel.z = 0 }
+      p.x = clamp(p.x, box[0], box[2]); p.z = clamp(p.z, box[1], box[3]); const g = level.floor(p.x, p.z, p.y - EYE) + EYE, on_ = p.y <= g + 0.02; if (keys.has('Space') && on_) vy = 4.6; vy -= 13 * dt; p.y += vy * dt
+      // Вверх по лестнице и съезду поднимаемся плавно, вниз не подпрыгиваем
+      if (p.y < g) { p.y += (g - p.y) * Math.min(1, dt * 16); if (g - p.y < 0.01 || g - p.y > 0.8) p.y = g; vy = 0 } else if (on_ === false && vy <= 0 && p.y - g < 0.45) { p.y += (g - p.y) * Math.min(1, dt * 16); vy = 0 } const top = level.roof(p.x, p.z, p.y - EYE); if (p.y > top - 0.25) { p.y = Math.max(g, top - 0.25); vy = Math.min(vy, 0) } return
     }
     const up = has('Space', 'KeyE') - has('KeyC', 'KeyQ'), v = clamp(p.y * 0.55, 13, 190) * c.speed * (fast ? 3 : 1); fwd.set(-sy * Math.cos(c.pitch), Math.sin(c.pitch), -cy * Math.cos(c.pitch))
     want.copy(fwd).multiplyScalar(f).add(tgt.set(cy * s, up, -sy * s)); if (want.lengthSq() > 1) want.normalize(); want.multiplyScalar(v); vel.lerp(want, 1 - Math.exp(-dt * 7)); if (vel.lengthSq() < 1e-4) vel.set(0, 0, 0)
     const o = solid(p.x, p.y, p.z); if (o) p.y = o.h + 1.2
-    const n = Math.min(24, Math.max(1, Math.ceil((vel.length() * dt) / 1.5))); for (let i = 0; i < n; i++) { const k = dt / n; if (!solid(p.x + vel.x * k, p.y, p.z)) p.x += vel.x * k; else vel.x = 0; if (!solid(p.x, p.y, p.z + vel.z * k)) p.z += vel.z * k; else vel.z = 0; if (!solid(p.x, p.y + vel.y * k, p.z)) p.y += vel.y * k; else vel.y = 0 }
-    p.x = clamp(p.x, box[0] - 500, box[2] + 500); p.z = clamp(p.z, box[1] - 500, box[3] + 500); p.y = clamp(p.y, 1.3, 2200)
+    const y0 = p.y, n = Math.min(24, Math.max(1, Math.ceil((vel.length() * dt) / 1.5))); for (let i = 0; i < n; i++) { const k = dt / n; if (!shut(p, p.x + vel.x * k, p.z)) p.x += vel.x * k; else vel.x = 0; if (!shut(p, p.x, p.z + vel.z * k)) p.z += vel.z * k; else vel.z = 0; if (!solid(p.x, p.y + vel.y * k, p.z)) p.y += vel.y * k; else vel.y = 0 }
+    p.x = clamp(p.x, box[0] - 500, box[2] + 500); p.z = clamp(p.z, box[1] - 500, box[3] + 500); // Пол и потолок ищем от высоты до шага: на скорости не проскочить сквозь улицу в тоннель
+    const g = level.floor(p.x, p.z, Math.max(y0, p.y) - 1.3) + 1.3, top = level.roof(p.x, p.z, Math.min(y0, p.y) - 1.3); p.y = clamp(p.y, g, 2200); if (p.y > top - 0.4 && p.y - vel.y * dt < top) { p.y = Math.max(g, top - 0.4); vel.y = Math.min(0, vel.y) }
   }
   return Object.assign(c, { free, ok, busy: () => !!flight })
 }

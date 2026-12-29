@@ -1,7 +1,7 @@
 // Полная карта OpenStreetMap района маленькими плитками: raw/osm/*.json -> raw/osm_all.json (элементы с геометрией).
-import fs from 'node:fs'
+import fs from 'node:fs'; import { PARTS } from './area.mjs'
 fs.mkdirSync('raw/osm', { recursive: true })
-const [x0, z0, x1, z1] = [98.957, 18.772, 99.003, 18.812], NX = 5, NY = 5, jobs = []
+const jobs = [], GRID = { '': [5, 5], e: [3, 5], n: [5, 1] }
 const wait = (ms) => new Promise((q) => setTimeout(q, ms))
 async function get(b, f, deep = 0) {
   if (fs.existsSync(f)) return
@@ -14,7 +14,7 @@ async function get(b, f, deep = 0) {
     } catch (e) { console.log(f, e.message); await wait(3000 * (k + 1)) }
   }
 }
-for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) jobs.push([[x0 + ((x1 - x0) * i) / NX, z0 + ((z1 - z0) * j) / NY, x0 + ((x1 - x0) * (i + 1)) / NX, z0 + ((z1 - z0) * (j + 1)) / NY], `raw/osm/${i}_${j}.json`])
+for (const [k, [x0, z0, x1, z1]] of Object.entries(PARTS)) for (let [NX, NY] = GRID[k], i = 0; i < NX; i++) for (let j = 0; j < NY; j++) jobs.push([[x0 + ((x1 - x0) * i) / NX, z0 + ((z1 - z0) * j) / NY, x0 + ((x1 - x0) * (i + 1)) / NX, z0 + ((z1 - z0) * (j + 1)) / NY], `raw/osm/${k}${i}_${j}.json`])
 await Promise.all([0, 1].map(async () => { while (jobs.length) await get(...jobs.shift()) }))
 const N = new Map(), W = new Map(), R = new Map()
 for (const f of fs.readdirSync('raw/osm')) for (const e of JSON.parse(fs.readFileSync('raw/osm/' + f)).elements) (e.type === 'node' ? N : e.type === 'way' ? W : R).set(e.id, e)

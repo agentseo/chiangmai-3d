@@ -2,7 +2,7 @@ import * as T from 'three'
 import { dice, patch, NOISE } from './util.js'
 // Один слой = один пролёт (4 м) на один этаж. rgb — рисунок, alpha: 255 — крашеная стена
 // (берёт цвет дома), 128 — свои цвета, 0 — стекло (отражает небо и светится ночью).
-export const L = { shutter: 0, shopglass: 1, open: 2, balcony: 3, louvre: 4, house: 5, teak: 6, small: 7, condo: 8, condoAC: 9, hotel: 10, curtain: 11, mall: 12, plain: 13, temple: 14, school: 15, parking: 16, houseDoor: 17 }
+export const L = { shutter: 0, shopglass: 1, open: 2, balcony: 3, louvre: 4, house: 5, teak: 6, small: 7, condo: 8, condoAC: 9, hotel: 10, curtain: 11, mall: 12, plain: 13, temple: 14, school: 15, parking: 16, houseDoor: 17, brick: 18, arch: 19 }
 const N = 256
 export function facadeArray(photos) {
   const layers = Object.keys(L).length, data = new Uint8Array(N * N * 4 * layers)
@@ -48,6 +48,9 @@ export function facadeArray(photos) {
     temple() { base('#f7f3ea'); own(78, 44, 100, 164, '#a8762a'); own(88, 54, 80, 150, '#7a1f1c'); c.strokeStyle = '#e3b341'; c.lineWidth = 4; c.strokeRect(92, 58, 72, 142); shade(126, 58, 4, 142, 0.5); for (let y = 74; y < 196; y += 24) { c.fillStyle = '#e8bd4c'; c.beginPath(); c.arc(109, y, 6, 0, 7); c.arc(147, y, 6, 0, 7); c.fill() } c.fillStyle = '#c8942f'; c.beginPath(); c.moveTo(70, 46); c.lineTo(128, 4); c.lineTo(186, 46); c.fill(); own(0, 238, N, 18, '#b98a35') },
     school() { base('#efe6cf'); win(8, 70, 240, 96, 6, '#e8e4da'); own(0, 58, N, 8, '#c9bfa6'); wall(0, 178, N, 78, '#e3d6b4') },
     parking() { own(0, 0, N, N, '#a9a69f'); shade(0, 40, N, 130, 0.78); own(0, 168, N, 60, '#b9b6ae'); own(0, 0, 18, N, '#9d9a93') },
+    // One Nimman: кирпич, белёные наличники, аркада внизу
+    brick() { own(0, 0, N, N, '#b0624a'); photo(photos.brick, 0, 0, N, N, false, 0.75); k.fillStyle = '#808080'; k.fillRect(0, 0, N, N); for (const x of [34, 146]) { frame(x, 62, 76, 128, '#e9e0cc', 7); louvre(x, 62, 37, 128, '#4c5a4e'); louvre(x + 39, 62, 37, 128, '#4c5a4e'); own(x - 12, 196, 100, 10, '#e9e0cc') } own(0, 0, N, 12, '#e4dac4'); shade(0, 12, N, 6, 0.35) },
+    arch() { own(0, 0, N, N, '#b0624a'); photo(photos.brick, 0, 0, N, N, false, 0.75); k.fillStyle = '#808080'; k.fillRect(0, 0, N, N); const arc = (q, r2, f) => { q.fillStyle = f; q.beginPath(); q.arc(128, 128, r2, Math.PI, 0); q.lineTo(128 + r2, N); q.lineTo(128 - r2, N); q.fill() }; arc(c, 100, '#e4dac4'); arc(c, 84, '#5c4a35'); arc(k, 84, '#000'); own(124, 46, 8, 210, '#3a2a1c'); own(44, 128, 168, 7, '#3a2a1c'); for (let i = 0; i < 9; i++) { c.fillStyle = `rgba(255,200,120,${0.2 + r() * 0.4})`; c.beginPath(); c.arc(56 + r() * 144, 100 + r() * 60, 5, 0, 7); c.fill() } },
   }
   for (const [name, z] of Object.entries(L)) {
     c.setTransform(1, 0, 0, 1, 0, 0); draw[name]()
@@ -56,6 +59,7 @@ export function facadeArray(photos) {
   }
   const t = new T.DataArrayTexture(data, N, N, layers)
   Object.assign(t, { format: T.RGBAFormat, colorSpace: T.SRGBColorSpace, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true })
+  t.onUpdate = () => { t.image.data = null }
   return t
 }
 // Крыши: фото черепицы, профлиста и бетона (ambientCG, CC0) одним массивом.
@@ -65,10 +69,11 @@ export function photoArray(images, size = 512) {
   images.forEach((im, z) => { c.drawImage(im, 0, 0, size, size); data.set(c.getImageData(0, 0, size, size).data, z * size * size * 4) })
   const t = new T.DataArrayTexture(data, size, size, images.length)
   Object.assign(t, { format: T.RGBAFormat, colorSpace: T.SRGBColorSpace, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true })
+  t.onUpdate = () => { t.image.data = null }
   return t
 }
 export function wallMaterial(tex) {
-  const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: T.DoubleSide })
+  const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: T.FrontSide })
   return patch(m, 'wall', {
     uniforms: { fac: { value: tex } },
     vert: 'attribute vec4 cell;varying vec4 vCell;\n',
@@ -83,7 +88,7 @@ export function wallMaterial(tex) {
  diffuseColor.rgb=mix(fx.rgb,fx.rgb*vColor.rgb*1.12,p);
  float h=hs(cl+seed*17.3);float shop=(1.-up)*step(.45,hs(vec2(seed,3.)));
  lit=g*max(step(1.-.34*night,h),shop)*night;fx.a=g;`,
-      roughnessmap_fragment: '#include <roughnessmap_fragment>\n roughnessFactor=mix(.92,.12,fx.a);',
+      roughnessmap_fragment: '#include <roughnessmap_fragment>\n roughnessFactor=mix(.92,.12,fx.a);diffuseColor.rgb*=1.-.14*wet;',
       metalnessmap_fragment: '#include <metalnessmap_fragment>\n metalnessFactor=fx.a*.35;',
       emissivemap_fragment: `#include <emissivemap_fragment>
  {float t=hs(floor(vCell.xy)*3.1+seed);vec3 w=mix(vec3(1.,.62,.28),mix(vec3(1.,.86,.62),vec3(.72,.88,1.),step(.86,t)),step(.45,t));
@@ -103,7 +108,7 @@ export function roofMaterial(tex) {
  float lum=dot(t,vec3(.3,.59,.11));float mean=l<.5?.027:l<1.5?.193:l<2.5?.36:.49;
  float grime=ns(vW.xz*.35)*.6+ns(vW.xz*1.9)*.4;
  diffuseColor.rgb=vColor.rgb*clamp(lum/mean,.4,1.65)*(.72+.42*grime);`,
-      roughnessmap_fragment: '#include <roughnessmap_fragment>\n roughnessFactor=l>1.5&&l<2.5?.5:.88;',
+      roughnessmap_fragment: '#include <roughnessmap_fragment>\n roughnessFactor=(l>1.5&&l<2.5?.5:.88)*(1.-.55*wet);diffuseColor.rgb*=1.-.28*wet;',
     },
   })
 }
