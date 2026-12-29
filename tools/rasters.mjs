@@ -1,5 +1,5 @@
 // Реальные высоты: дома (Google Open Buildings 2.5D), кроны деревьев (Meta/WRI), цвет (Sentinel-2).
-// Читаем по HTTP только нужное окно больших GeoTIFF. Запуск: node tools/rasters.mjs heights|color [часть из area.mjs: e, n]
+// Читаем по HTTP только нужное окно больших GeoTIFF. Запуск: node tools/rasters.mjs heights|color [часть из area.mjs: e, n, s]
 // (без части — первая проба целиком; восток и север докачаны отдельными полосами)
 import { fromUrl } from 'geotiff'
 import proj4 from 'proj4'

@@ -45,6 +45,8 @@ export function network({ X, Z, BOX, segments, sources, water, OSM, oneway, stre
     if (q.f === 'T') { if (q.k <= 3 && over_) q.kind = KIND.tunnel; else if (q.len > 30) gone.add(q) }
     else { const c = over(q); q.kind = over_ || (q.len > 200 && !c) ? KIND.high : c === 'river' && q.len > 60 ? KIND.river : KIND.low; if (q.kind !== KIND.low) decks.push(q) }
   }
+  // Эстакада на карте разрезана на куски: кусок, под которым нет улицы, но который продолжает высокий мост, — та же эстакада
+  for (let go = true; go; ) { go = false; const top = new Set(decks.filter((q) => q.kind === KIND.high).flatMap((q) => [key(q.p[0]), key(q.p.at(-1))])); for (const q of drive) if (q.f && q.f !== 'T' && q.kind === KIND.low && (top.has(key(q.p[0])) || top.has(key(q.p.at(-1))))) (q.kind = KIND.high), decks.push(q), (go = true) }
   const feet = pieces.filter((q) => !q.drive && q.f === 'B' && q.sub !== 'crosswalk'), ends = (q) => [key(q.p[0]), key(q.p.at(-1))]
   for (const q of pieces) if (!q.drive && q.f === 'T' && q.len > 30) gone.add(q)
   for (const q of feet) { const m = q.p[q.p.length >> 1], c = over(q); q.kind = flat.some((r) => meets(q, r)) ? KIND.foot : c === 'river' ? KIND.river : KIND.low

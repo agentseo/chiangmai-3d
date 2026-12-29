@@ -5,7 +5,7 @@ import { fromUrl } from 'geotiff'; import { execFileSync } from 'node:child_proc
 net.setDefaultAutoSelectFamilyAttemptTimeout(5000)
 const url = 'https://dataforgood-fb-data.s3.amazonaws.com/forests/v1/alsgedi_global_v6_float/chm/132201300.tif'
 for (const d of ['raw', 'data']) fs.mkdirSync(d, { recursive: true })
-const part = process.argv[2] === 'n' ? 'N' : '', [Y0, Y1] = part ? [48766, 49173] : [49173, 53210], X0 = 48374, X1 = 55180
+const part = { n: 'N', s: 'S' }[process.argv[2]] || '', [Y0, Y1] = { N: [48766, 49173], S: [53210, 55240], '': [49173, 53210] }[part], X0 = 48374, X1 = 55180
 let info
 if (fs.existsSync(`raw/canopy${part}.info.json`)) info = JSON.parse(fs.readFileSync(`raw/canopy${part}.info.json`))
 else {

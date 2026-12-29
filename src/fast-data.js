@@ -105,6 +105,7 @@ export async function loadCityData(url = 'data.bin') {
     box: meta.box,
     skyHu: meta.skyHu,
     dem: [...meta.dem, demHCopy],
+    air: meta.air,
     lots: meta.lots,
     malls: meta.malls,
     marks: meta.marks,

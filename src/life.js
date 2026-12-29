@@ -181,7 +181,9 @@ export function traffic(scene, city, info, count = 3200) {
     const l = lsE[i] - lsE[i - 1] || 1, t = (c.s - lsE[i - 1]) / l
     const dx = (bx - ax) / l, dz = (bz - az) / l, ls = lanes(E)
     const sd = ls[c.lane < ls.length ? c.lane : ls.length - 1] + (c.k === 'scooter' ? (c.r - 0.5) * 0.3 : 0)
-    const dtSide = dt * 0.8; c.side += (sd - c.side) * (dtSide > 1 ? 1 : dtSide)
+    // В узкий переулок машина въезжает с широкой улицы прижатой к краю: сразу берёт ближе к середине, иначе цепляет углы домов
+    if (E.n < 2 && c.side > 0.55) c.side = 0.55
+    const dtSide = dt * (E.n < 2 ? 2 : 0.8); c.side += (sd - c.side) * (dtSide > 1 ? 1 : dtSide)
     const o = c.side * E.hw, x = ax + dx * l * t + dz * o, z = az + dz * l * t - dx * o
     const yaw = Math.atan2(dx, dz)
     const ex = x - c.x, ez = z - c.z, far = ex * ex + ez * ez > 196

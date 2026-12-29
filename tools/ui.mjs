@@ -69,6 +69,13 @@ try {
     await touch('touchStart', [...k, 3]); await touch('touchMove', [k[0], k[1] - 38, 3]); await touch('touchCancel'); await wait(900); const g = await now(); await wait(500); ok('телефон: отмена касания останавливает', gone(g, await now()) < 0.5); await touch('touchStart', [120, 380, 4]); await touch('touchEnd'); await wait(500); ok('телефон: подсказка уходит после касания', !(await m.isVisible('#click'))); await cx.close() }
   }
   if (part === 'city') {
+  // Аэропорт: самолёты на перроне и не в терминале, рейс садится на полосу и улетает; на пустырях есть трава и кусты
+  { const air = await p.evaluate(async () => {
+      const q = cm.port, seen = new Set(); let low = 1e9, off = 0; for (let i = 0; i < 9000; i++) { q.skip(0.1); const s = q.state(); seen.add(s.mode); if (s.mode === 'roll' || s.mode === 'turn' || s.mode === 'hold') off = Math.max(off, Math.abs(s.y)); low = Math.min(low, s.y) }
+      const ring = (l) => { const r = []; for (let i = 0; i < l.length; i += 2) r.push([l[i] / 10, l[i + 1] / 10]); return r }, term = cm.city.air.term.filter((t) => !t[0]).map((t) => ring(t[1])), inside = (x, z, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > z !== r[j][1] > z && x < ((r[j][0] - r[i][0]) * (z - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c }
+      return { modes: [...seen].sort().join(), low, off, planes: q.planes, crash: q.solids.filter(([, r]) => r.some((v) => term.some((t) => inside(v[0], v[1], t)))).length }
+    }); ok(`рейс проходит весь круг: ${air.modes}`, air.modes === 'away,go,hold,in,roll,turn' && air.low >= 0 && air.off === 0); ok(`самолёты на стоянках (${air.planes}) не стоят в терминале`, air.planes > 8 && air.crash === 0)
+    await p.evaluate(() => cm.turf.ready); const lots = await p.evaluate(async () => { const out = []; for (const [x, z] of [[3010, -1990], [1000, 2900], [-1700, -2200]]) { let at = null; for (let r = 0; r < 400 && !at; r += 8) for (let a = 0; a < 6.28; a += 0.4) { const u = x + Math.cos(a) * r, v = z + Math.sin(a) * r; if (cm.turf.at(u, v) === 1 && cm.turf.at(u + 8, v) === 1 && cm.turf.at(u, v + 8) === 1) { at = [u, v]; break } } if (!at) { out.push(0); continue } cm.ctl.put([at[0], 1.7, at[1]], 0, 0, 'walk'); await new Promise((q) => setTimeout(q, 500)); out.push(cm.turf.count) } return out }); ok(`на пустырях растёт трава: ${lots.join(' ')} пучков`, lots.every((n) => n > 200)) }
   // Отсечение невидимого не должно прятать видимое: деревья в кадре считаем по данным города и по тому, что реально отдано на отрисовку
   const seen = await p.evaluate(async () => {
     const cam = cm.cam, out = [], V = [[668, 2, -60, 664, 5, 80], [1010, 105, 330, 430, 0, -40], [120, 4, 14, 350, 5, 36], [-2135, 7, -1490, -2111, 2, -1515]]

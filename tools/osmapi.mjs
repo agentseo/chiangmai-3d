@@ -1,7 +1,7 @@
 // Полная карта OpenStreetMap района маленькими плитками: raw/osm/*.json -> raw/osm_all.json (элементы с геометрией).
 import fs from 'node:fs'; import { PARTS } from './area.mjs'
 fs.mkdirSync('raw/osm', { recursive: true })
-const jobs = [], GRID = { '': [5, 5], e: [3, 5], n: [5, 1] }
+const jobs = [], GRID = { '': [5, 5], e: [3, 5], n: [5, 1], s: [7, 3] }
 const wait = (ms) => new Promise((q) => setTimeout(q, ms))
 async function get(b, f, deep = 0) {
   if (fs.existsSync(f)) return

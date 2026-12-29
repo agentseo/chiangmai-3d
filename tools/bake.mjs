@@ -160,10 +160,10 @@ export async function bakeChiangMan() {
   return { tris: nVerts / 3, kb: Math.round(fs.statSync('web/models/chiangman.glb').size / 1024) }
 }
 
-// 3. Маска земли 6144x4096 -> web/gmask.png. Рисуем через SVG: края сглажены, как на прежнем холсте браузера.
+// 3. Маска земли шириной 6144 -> web/gmask.png. Рисуем через SVG: края сглажены, как на прежнем холсте браузера.
 // Красный — земли нет (вода, выемки), зелёный — трава, синий — дворы и площади.
 export async function bakeGroundMask(city) {
-  const [x0, z0, x1, z1] = city.box, W = x1 - x0, H = z1 - z0, N = 6144, V = 4096
+  const [x0, z0, x1, z1] = city.box, W = x1 - x0, H = z1 - z0, N = 6144, V = Math.round((N * H) / W)
   const d = (a, close = true) => { let s = ''; for (let i = 0; i < a.length; i += 2) s += (i ? 'L' : 'M') + a[i] / 10 + ' ' + a[i + 1] / 10; return s + (close ? 'Z' : '') }
   const layer = (body) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${N}" height="${V}"><rect width="${N}" height="${V}" fill="#000"/><g transform="matrix(${N / W} 0 0 ${V / H} ${(-x0 * N) / W} ${(-z0 * V) / H})" fill="#fff" stroke="none" stroke-miterlimit="10">${body}</g></svg>`), { unlimited: true }).extractChannel(0).raw().toBuffer()
   const fill = (a) => `<path d="${d(a)}"/>`
@@ -300,7 +300,7 @@ export async function bakeDataBin(city, skyHu) {
   const meta = Buffer.from(JSON.stringify({
     skyHu, box: city.box, dem: [dnx, dnz, dx0, dz0, dx1, dz1],
     nb, totalBVerts, nr, totalRPts, totalRY, nt, ns, sStrLen: sStr.length,
-    lots: city.lots, malls: city.malls, marks: city.marks, temples: city.temples, chedis: city.chedis,
+    air: city.air, lots: city.lots, malls: city.malls, marks: city.marks, temples: city.temples, chedis: city.chedis,
     names: city.names, water: city.water, greens: city.greens, walls: city.walls,
     sights: city.sights, furn: city.furn, places: city.places, yards: city.yards,
   }), 'utf8')

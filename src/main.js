@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { airport } from './airport.js'
+import { grass } from './grass.js'
 import { U, focus, inside, freeze } from './util.js'
 import { loadCityData, buildHitGrid, buildRoadGrid } from './fast-data.js'
 import { mergeTempleFar, createWarmer } from './opt-scene.js'
@@ -118,8 +120,9 @@ async function start() {
   for (const w of city.water) if (w[0] === 1) extraPolys.push([1.2, pairs(w[1])])
   extraPolys.push(...marksSolid)
   extraPolys.push([41, obb(...TOWER, 5.6, 5.6, 0)], [20, obb(219.8, -607.7, 13, 13, 0)], [7, obb(37.1, -213.5, 12, 9, 0)])
-  const { hit } = buildHitGrid(raw, extraPolys)
   const { onRoad, streetAt } = buildRoadGrid(city.roads, city.names)
+  const port = airport(scene, { ...city.air, open: (x, z) => onRoad(x, z, 0.5, true) }); extraPolys.push(...port.solids)
+  const { hit } = buildHitGrid(raw, extraPolys), turf = grass(scene, (x, z) => onRoad(x, z, 0.2))
   const moat = city.water.filter((w) => w[0] === 2 || w[0] === 3).map((w) => { const p = pairs(w[1]), xs = p.map((q) => q[0]), zs = p.map((q) => q[1]); return { p, a: Math.min(...xs), b: Math.max(...xs), c: Math.min(...zs), d: Math.max(...zs) } })
   // blocked — куда ничего не ставим (весь участок модели), wall — куда нельзя пройти
   const blocked = (x, z) => !!hit(x, z) || plots.some((q) => x > q[0] && x < q[1] && z > q[2] && z < q[3] && inside(x, z, q[4]))
@@ -291,7 +294,7 @@ async function start() {
     // Обновляем пирамиду видимости ДО трафика, чтобы машины отсекались по актуальной камере
     focus(cam.position, 1, need > 0, cam)
     cars.update(Math.min(dt, 0.1), t, cam.position)
-    lots.update(cam.position)
+    lots.update(cam.position); turf.update(cam.position); port.update(Math.min(dt, 0.1))
     st.updateWires(cam.position, need > 0)
     tales.update(Math.min(dt, 0.1), t, cam.position, cam.getWorldDirection(v3), hour, calm)
     folk.update(tales.hush ? 0 : Math.min(dt, 0.1), cam.position)
@@ -337,7 +340,7 @@ async function start() {
     if (now - T0 > 4000) { if (slow > 0.034 && scale > 0.75) { scale = Math.max(0.75, scale - 0.25); fails++; slow = 0.016; calmT = now; size() } else if (slow < 0.02 && scale < cap && fails < 3 && now - calmT > 10000) { scale = Math.min(cap, scale + 0.25); calmT = now; size() } }
   }
   requestAnimationFrame(loop)
-  Object.assign(window, { cm: { detail, boards: sg.all, ray: () => new T.Raycaster(), tales, level, lots, holy, folk, weather: sky_, setWeather, cars, cam, ctl, scene, r, setHour, go, hit, wall, onRoad, map: plan, openMap, city, all, setLang } })
+  Object.assign(window, { cm: { port, turf, detail, boards: sg.all, ray: () => new T.Raycaster(), tales, level, lots, holy, folk, weather: sky_, setWeather, cars, cam, ctl, scene, r, setHour, go, hit, wall, onRoad, map: plan, openMap, city, all, setLang } })
   async function shots() {
     let t = 10; for (const s of qs.get('shots').split('|').filter((q2) => q2.includes(':'))) { const [n, v] = s.split(':'), a = v.split(',').map(Number); cam.fov = a[7] || 48; cam.updateProjectionMatrix(); setHour(a[6]); cam.position.set(a[0], a[1], a[2]); cam.lookAt(a[3], a[4], a[5]); sl.visible = !!a[8]; sl.material.uniforms.on.value = a[8] ? 1 : 0; if (a[8]) t = 95; setWeather(WEATHER[a[9] || 0], true); await new Promise((q2) => setTimeout(q2, 60)); need = 4; const t0 = performance.now(); for (let i = 0; i < 12; i++) { if (a[10] && i === 11) sky_.strike(cam.position, cam.getWorldDirection(v3)); frame(0.05, (t += 0.05)) } const gx = r.getContext(), px = new Uint8Array(4); gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); const ms = (performance.now() - t0) / 12; r.info.autoReset = false; r.info.reset(); frame(0.05, (t += 0.05)); const { calls, triangles } = r.info.render; r.info.autoReset = true; const b = await new Promise((q2) => canvas.toBlob(q2, 'image/jpeg', 0.93)); await fetch('/shot/' + n + '.jpg', { method: 'POST', body: b }); await say(`${n}: ${ms.toFixed(1)} мс/кадр, вызовов ${calls}, треугольников ${(triangles / 1e6).toFixed(2)} млн`) }
     if (qs.has('perf')) { const groups = {}; scene.traverse((o) => { if (o.isMesh || o.isLineSegments) { const k = o.name.replace(/\d$/, '') || (o.isInstancedMesh ? 'inst' : o.material.customProgramCacheKey?.().slice(0, 9) || 'mesh'); (groups[k] ||= []).push(o) } }); const gx = r.getContext(), px = new Uint8Array(4), time = (sh) => { let t0; for (let i = 0; i < 13; i++) { if (i === 3) { gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); t0 = performance.now() } need = 0; r.shadowMap.needsUpdate = sh; U.time.value += 0.01; r.setRenderTarget(post.raw); r.clear(); r.render(scene, cam); post.finish() } gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); return ((performance.now() - t0) / 10).toFixed(1) }; await say('PERF с тенями ' + time(true) + ', без обновления теней ' + time(false)); for (const [k, l] of Object.entries(groups)) { const on = l.filter((o) => o.visible); on.forEach((o) => (o.visible = false)); const v = time(false); on.forEach((o) => (o.visible = true)); await say('  без ' + k + ' ' + v) } }

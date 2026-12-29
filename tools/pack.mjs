@@ -9,6 +9,8 @@ import { AREA } from './area.mjs'
 import { network } from './roads.mjs'
 import { bakeAll } from './bake.mjs'
 import { clear } from './clear.mjs'
+import { airport } from './air.mjs'
+import { emptyLand } from './empty.mjs'
 import { markSolids } from '../src/landmarks.js'
 import { solids } from '../src/temples.js'
 import { offRoad, reconcile, SHIFT } from './reconcile.mjs'
@@ -62,7 +64,7 @@ class Raster {
   max(x, z) { let v = NaN; for (const r of this.r) { const m = r.m || this.fit(r), i = Math.floor(m[0] + m[2] * x + m[4] * z), j = Math.floor(m[1] + m[3] * x + m[5] * z); if (i >= 0 && j >= 0 && i < r.width && j < r.height) { const q = r.d[j * r.width + i]; if (q < 150 && !(v >= q)) v = q } } return v }
   at(x, z) { for (const r of this.r) { const m = r.m || this.fit(r), i = Math.floor(m[0] + m[2] * x + m[4] * z), j = Math.floor(m[1] + m[3] * x + m[5] * z); if (i >= 0 && j >= 0 && i < r.width && j < r.height) return r.d[j * r.width + i] } return NaN }
 }
-const heights = new Raster(['height0_1', 'height1_1', 'heighte0_1', 'heighte1_1', 'heightn1_1']), canopy = new Raster(['canopy_0', 'canopyN_0']), sat = [0, 1, 2].map((b) => new Raster([`color_${b}`, `colore_${b}`, `colorn_${b}`]))
+const heights = new Raster(['height0_1', 'height1_1', 'heighte0_1', 'heighte1_1', 'heightn1_1', 'heights0_1', 'heights1_1']), canopy = new Raster(['canopy_0', 'canopyN_0', 'canopyS_0']), sat = [0, 1, 2].map((b) => new Raster([`color_${b}`, `colore_${b}`, `colorn_${b}`, `colors_${b}`]))
 console.log('растры: высоты', heights.r.length, 'кроны', canopy.r.length, 'цвет', sat[0].r.length)
 const colorAt = (x, z) => sat.map((s) => s.at(x, z))
 // ── Храмовые территории и памятники ──
@@ -125,19 +127,24 @@ const fuels = OSM.filter((e) => e.tags.amenity === 'fuel').map((e) => { const n 
 // Бассейны с карты. Безымянный контур, угаданный по спутнику поверх бассейна, — ошибка: дом в воде не стоит
 const pools = load('water').filter((w) => w.class === 'swimming_pool').flatMap((w) => wkt(w.g).polys.map((p) => p[0])), inPool = (r, A) => pools.some((p) => { if (Math.hypot(p[0][0] - r[0][0], p[0][1] - r[0][1]) > 150) return false; let n = 0, k = 0; const xs = r.map((q) => q[0]), zs = r.map((q) => q[1]), s = Math.max(0.5, Math.sqrt(A) / 14); for (let x = Math.min(...xs) + s / 2; x < Math.max(...xs); x += s) for (let z = Math.min(...zs) + s / 2; z < Math.max(...zs); z += s) if (inside(x, z, r)) { n++; if (inside(x, z, p)) k++ } return k > n * 0.08 }); let drowned = 0
 let measured = 0, tagged = 0, guessed = 0, n = 0
+// ── Аэропорт ── перрон, полоса и рулёжки: стоящие там самолёты спутник видит как дома, а деревьев там нет
+const air = airport(OSM, { X, Z, area, inside, clean }), pts = (l) => { const r = []; for (let i = 0; i < l.length; i += 2) r.push([l[i] / 10, l[i + 1] / 10]); return r }, bbox = (r, m = 0) => ({ r, x0: Math.min(...r.map((p) => p[0])) - m, x1: Math.max(...r.map((p) => p[0])) + m, z0: Math.min(...r.map((p) => p[1])) - m, z1: Math.max(...r.map((p) => p[1])) + m }), inB = (b, x, z) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1
+const airPads = air.aprons.map((l) => bbox(pts(l))), airWays = [...air.runway.map((q) => [q, 30]), ...air.taxi.map((q) => [q, 6])].map(([[w, l], m]) => ({ ...bbox(pts(l), w / 20 + m), w: w / 20 + m }))
+const toSeg = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t) }
+const airside = (x, z) => airPads.some((b) => inB(b, x, z) && inside(x, z, b.r)) || airWays.some((b) => inB(b, x, z) && b.r.some((p, i) => i && toSeg(x, z, b.r[i - 1], p) < b.w)); let parked = 0
 // Сверка со спутником: недостающие дома добавить, снесённые убрать (tools/reconcile.mjs)
 const high = (x, z) => heights.max(x + SHIFT[0], z + SHIFT[1])
 const src = (() => {
   const rings = src0.map((b) => wkt(b.g).polys[0]?.[0] || []), ROAD = { motorway: 9, trunk: 9, primary: 8, secondary: 7, tertiary: 5, residential: 3, unclassified: 3, living_street: 3, service: 2, pedestrian: 2 }, road = new Set()
   for (const g of load('segment')) { if (g.subtype !== 'road') continue; const w = ROAD[g.class] || 1.5; const l = wkt(g.g).rings[0]; for (let i = 0; i + 1 < l.length; i++) { const L = Math.hypot(l[i + 1][0] - l[i][0], l[i + 1][1] - l[i][1]); for (let t = 0; t <= L; t++) { const x = l[i][0] + ((l[i + 1][0] - l[i][0]) * t) / (L || 1), z = l[i][1] + ((l[i + 1][1] - l[i][1]) * t) / (L || 1); for (let a = -w; a <= w; a += 1) for (let c = -w; c <= w; c += 1) if (a * a + c * c <= w * w) road.add(Math.floor(x + a) * 100003 + Math.floor(z + c)) } } }
   const boxed = (r) => ({ r, x0: Math.min(...r.map((p) => p[0])), x1: Math.max(...r.map((p) => p[0])), z0: Math.min(...r.map((p) => p[1])), z1: Math.max(...r.map((p) => p[1])) }), holy = [...yards, ...plazas].map((g) => boxed(g.r)), wat0 = load('water').flatMap((w) => wkt(w.g).polys.map((p) => boxed(p[0])))
-  const closed = (x, z) => road.has(Math.floor(x) * 100003 + Math.floor(z)) || wat0.some((w) => x > w.x0 && x < w.x1 && z > w.z0 && z < w.z1 && inside(x, z, w.r)) || SITES.some((s) => inside(x, z, s.r)) || holy.some((g) => x > g.x0 && x < g.x1 && z > g.z0 && z < g.z1 && inside(x, z, g.r)) || stupas.some((q) => Math.hypot(q.x - x, q.z - z) < q.side) || pools.some((p) => Math.hypot(p[0][0] - x, p[0][1] - z) < 60 && inside(x, z, p))
+  const closed = (x, z) => airside(x, z) || road.has(Math.floor(x) * 100003 + Math.floor(z)) || wat0.some((w) => x > w.x0 && x < w.x1 && z > w.z0 && z < w.z1 && inside(x, z, w.r)) || SITES.some((s) => inside(x, z, s.r)) || holy.some((g) => x > g.x0 && x < g.x1 && z > g.z0 && z < g.z1 && inside(x, z, g.r)) || stupas.some((q) => Math.hypot(q.x - x, q.z - z) < q.side) || pools.some((p) => Math.hypot(p[0][0] - x, p[0][1] - z) < 60 && inside(x, z, p))
   // Дом, который нарисовал человек в OSM, не убираем: он мог появиться после снимка
   const drawn = new Set(OSM.filter((e) => e.tags.building && e.geometry?.length > 3).map((e) => { const [x, z] = centre(e.geometry.slice(0, -1).map((p) => [X(p.lon), Z(p.lat)])); return Math.round(x / 3) + ':' + Math.round(z / 3) })), byHand = (r) => { const [x, z] = centre(r.slice(0, -1)); for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) if (drawn.has(Math.round(x / 3) + a + ':' + (Math.round(z / 3) + c))) return true; return false }
   const s = reconcile({ box: BOX, rings, keep: (i) => { const b = src0[i]; return b.nm || b.en || b.height || b.fl || b.class || b.subtype || byHand(rings[i]) }, height: high, canopy: (x, z) => canopy.at(x, z), closed })
   const lon = (x) => x / KX + LON, lat = (z) => LAT - z / KZ
   console.log(`сверка со спутником: застройка ${s.built.toFixed(0)} га, без контура было ${s.bare.toFixed(0)} га; добавлено домов ${s.added.length} (${(s.added.reduce((q, a) => q + a.A, 0) / 1e4).toFixed(0)} га), убрано снесённых ${s.gone.size}`)
-  return src0.filter((b, i) => { if (s.gone.has(i) || !rings[i].length) return false; const [x, z] = centre(rings[i].slice(0, -1)); return !SITES.some((q) => inside(x, z, q.r)) })
+  return src0.filter((b, i) => { if (s.gone.has(i) || !rings[i].length) return false; const [x, z] = centre(rings[i].slice(0, -1)); if (airside(x, z) && !b.nm && !b.en && !b.class && !b.height && !b.fl && !byHand(rings[i])) { parked++; return false } return !SITES.some((q) => inside(x, z, q.r)) })
     .concat(s.added.map((a) => ({ g: `POLYGON ((${[...a.r, a.r[0]].map((p) => lon(p[0]).toFixed(7) + ' ' + lat(p[1]).toFixed(7)).join(', ')}))`, nm: null, en: null, height: null, fl: null, class: null, subtype: null, roof_shape: null })))
 })()
 const oneway = new Map(load('oneway').filter((o) => o.a).map((o) => { const back = JSON.parse(o.a).some((r) => r.access_type === 'denied' && r.when?.heading === 'backward' && !r.when.mode), fwd = JSON.parse(o.a).some((r) => r.access_type === 'denied' && r.when?.heading === 'forward' && !r.when.mode); return [o.id, back ? 1 : fwd ? -1 : 0] }))
@@ -150,6 +157,9 @@ for (const b of src) b.polys = wkt(b.g).polys.filter((p) => p[0]?.length > 3)
 const roads0 = net(() => false).roads, cleared = await clear(src.map((b) => ({ polys: b.polys, keep: b.polys.some((p) => MARKS.some((v) => inside(v[1], v[2], p[0]))) })), roads0)
 for (const [i, m] of cleared.out) src[i].polys = src[i].polys.flatMap((p, j) => m.get(j) || [p])
 console.log('дома на проезжей части:', cleared.stat)
+// Корпуса одного жилого комплекса (подписанный участок на карте) похожи друг на друга: у них общий вид фасада и цвет
+const estates = OSM.filter((e) => e.tags.landuse === 'residential' && e.tags.name && e.geometry?.length > 3).map((e) => { const r = xy(e.geometry); return { r, id: e.id % 1e6, A: Math.abs(area(r)), n: 0, name: e.tags.name } }).filter((e) => e.A < 60000).sort((a, b) => a.A - b.A)
+const GREY = new Map(OSM.filter((e) => e.tags.building && /^gr[ea]y$/.test(e.tags['building:colour'] || '') && e.geometry?.length > 3).map((e) => { const [x, z] = centre(xy(e.geometry).slice(0, -1)); return [Math.round(x / 3) + ':' + Math.round(z / 3), 1] }))
 for (const b of src) {
   for (const poly of b.polys) {
     if (!poly[0] || poly[0].length < 4) continue
@@ -182,10 +192,11 @@ for (const b of src) {
     const known = KNOWN.find((k) => Math.hypot(k[0] - cx, k[1] - cz) < 5)
     const holy = known || tagged2 || (inYard && A > 90 && A < 1500 && o.fill > 0.7 && o.w / o.d > 1.3 && o.w / o.d < 4)
     if (holy && A > 30 && !/คริสต|church|christ|มัสยิด|mosque|guan|กวน|adventist|hospital/i.test(tags)) (inYard ? (inYard.c ||= []) : (loose)).push({ o, h, A, name: known?.[2] || tb?.name || name.trim(), sure: !!(known || tagged2), i: out.length })
-    const c = colorAt(cx, cz), rnd = hash(seed), fl = Math.max(1, Math.round(h / 3.3))
+    const c = colorAt(cx, cz), fl = Math.max(1, Math.round(h / 3.3)), home = fl >= 5 && estates.find((e) => inside(cx, cz, e.r)), rnd = hash(home ? home.id : seed); if (home) { home.n++; if (GREY.has(Math.round(centre(poly[0].slice(0, -1))[0] / 3) + ':' + Math.round(centre(poly[0].slice(0, -1))[1] / 3))) home.grey = 1 }
     const sub = b.class || b.subtype || ''
     let lay, gr, roof // roof: 0 тёмная черепица 1 глина 2 профлист 3 плоская бетонная
     if (oneNimman.length && inside(cx, cz, oneNimman) && A > 60) { out.push({ r, h: Math.max(h, A > 300 ? 11 : 4), c: [170, 96, 66], seed, A, o, lay: L.brick, gr: L.arch, roof: 1, fl, cx, cz, rnd, sub, how, rs: 'gabled', brick: 1 }); mark(r, 1); continue }
+    if (air.term.some((t) => !t[0] && inside(cx, cz, pts(t[1])))) { const main = A > 15000; out.push({ r, h: main ? 9 : Math.max(5, h), c: [196, 190, 174], seed, A, o, lay: main ? L.plain : L.hotel, gr: main ? L.plain : L.shopglass, roof: 3, fl, cx, cz, rnd, sub, how, rs: 'flat', white: 1 }); mark(r, 1); continue }
     if (/hospital|medical/.test(sub)) (lay = L.hotel), (gr = L.hotel)
     else if (/school|education|university|college|dormitory/.test(sub)) (lay = L.school), (gr = L.school)
     else if (/parking/.test(sub)) (lay = L.parking), (gr = L.parking)
@@ -196,7 +207,7 @@ for (const b of src) {
     else if (/industrial|warehouse|hangar|roof/.test(sub) || (A > 900 && h < 9)) (lay = L.plain), (gr = rnd < 0.5 ? L.shutter : L.small)
     else if (fl >= 4) (lay = [L.condoAC, L.balcony, L.hotel, L.louvre][(rnd * 4) | 0]), (gr = rnd < 0.6 ? L.shopglass : L.shutter)
     else null
-    out.push({ r, h, c, seed, A, o, lay, gr, roof, fl, cx, cz, rnd, sub, how, rs: b.roof_shape })
+    out.push({ r, h, c, seed, home, A, o, lay, gr, roof, fl, cx, cz, rnd, sub, how, rs: b.roof_shape })
     mark(r, 1)
   }
 }
@@ -221,6 +232,8 @@ for (const r of roads) for (let i = 0; i < r[4].length; i += 2) if (r[4][i] === 
     const r = [at(b, -d), at(f, -d), at(f, d), at(b, d)], q = offRoad(r, lane); if (!q || q === r) continue
     const w = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) - 1.8 - st, l = big ? w / 1.1 : w, h = Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]) - 1.8; if (l < 4.5 || h < 3) { console.log('храму тесно у дороги', at(0, 0).map(Math.round), l.toFixed(1), h.toFixed(1)); continue }
     moved++; const mx = (q[0][0] + q[3][0]) / 2 + c * (0.9 + l / 2), mz = (q[0][1] + q[3][1]) / 2 + s * (0.9 + l / 2); t[0] = dm(mx); t[1] = dm(mz); t[2] = Math.floor(l * 10); t[3] = Math.floor(h * 10) }
+  // Чеди тоже не заходит на улицу: уменьшаем основание, центр остаётся на месте
+  for (const c of chedis) { const s0 = c[2], hits = () => solids({ temples: [], chedis: [c], walls: [] }).slice(0, 1).some(([, r]) => r.some((p, i) => { const q = r[(i + 1) % r.length]; for (let t = 0; t < 1; t += 0.05) if (lane(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)) return true; return false })); while (c[2] > 30 && hits()) c[2] = Math.floor(c[2] * 0.95); if (c[2] !== s0) console.log('чеди поджат у дороги', c[0] / 10, c[1] / 10, s0 / 10, '->', c[2] / 10) }
   const solidR = [...temples.map(quad), ...marks.map((m) => { const r = []; for (let i = 0; i < m[2].length; i += 2) r.push([m[2][i] / 10, m[2][i + 1] / 10]); return r }), ...markSolids({ marks, malls }).filter((q) => q[2] < 2.5).map((q) => q[1]), ...solids({ temples, chedis, walls: [] }).map((q) => q[1])].map((r) => ({ r, a: Math.min(...r.map((p) => p[0])), b: Math.max(...r.map((p) => p[0])), c: Math.min(...r.map((p) => p[1])), d: Math.max(...r.map((p) => p[1])) }))
   roads = roads.flatMap((r) => { if ((r[0] !== 6 && r[0] !== 13) || r[7] || r[2]) return [r]; const p = []; for (let i = 0; i < r[4].length; i += 2) p.push([r[4][i] / 10, r[4][i + 1] / 10]); const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), l = solidR.filter((s) => s.b > Math.min(...xs) && s.a < Math.max(...xs) && s.d > Math.min(...zs) && s.c < Math.max(...zs)); if (!l.length) return [r]
     const runs = [[]]; let hit = false; p.forEach((q, i) => { const o = p[i - 1] || q, m = Math.max(1, Math.ceil(Math.hypot(q[0] - o[0], q[1] - o[1]) / 0.4)); for (let j = i ? 1 : m; j <= m; j++) { const v = [o[0] + ((q[0] - o[0]) * j) / m, o[1] + ((q[1] - o[1]) * j) / m]; if (l.some((s) => inside(v[0], v[1], s.r))) { hit = true; if (runs.at(-1).length) runs.push([]) } else { const c = runs.at(-1); if (j !== m && c.length && c.at(-1).mid) c.pop(); else if (c.length && c.at(-1).mid) c.pop(); if (j !== m) v.mid = true; c.push(v) } } }); if (!hit) return [r]; ended++
@@ -233,6 +246,7 @@ const seg = (x, z, [ax, az, bx, bz]) => { const dx = bx - ax, dz = bz - az, t = 
 const nearRoad = (x, z) => { let best = [99]; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const s of rcell.get(Math.floor(x / 30) + i + ':' + (Math.floor(z / 30) + j)) || []) { const q = seg(x, z, s); if (q[0] - s[4] < best[0]) best = [q[0] - s[4], q[1], q[2], s[5]] } return best }
 const palette = [[236, 228, 208], [224, 214, 196], [240, 236, 226], [214, 196, 160], [206, 180, 150], [198, 208, 200], [232, 214, 178], [204, 160, 128], [190, 200, 206], [238, 222, 196], [216, 206, 200], [176, 188, 170]]
 const stat = {}
+console.log('комплексов с несколькими корпусами:', estates.filter((e) => e.n > 1).map((e) => `${e.name} ${e.n}`).join(', '))
 const buildings = out.map((b) => {
   let d = 99, big = 9; for (let i = 0; i < b.r.length; i++) { const p = b.r[i], q = b.r[(i + 1) % b.r.length], t = nearRoad((p[0] + q[0]) / 2, (p[1] + q[1]) / 2); if (t[0] < d) (d = t[0]), (big = t[3]) }
   const front = d < 7 && big <= 3, small = b.A < 420 && b.h < 10.5
@@ -250,9 +264,11 @@ const buildings = out.map((b) => {
   if (!pitched && roof === 2 && b.o.fill > 0.75) pitched = true
   const k = [0.95, 1.15, 1.25, 1.3][roof], base = [[118, 92, 78], [178, 92, 60], [150, 158, 164], [176, 172, 164]][roof], j = 0.82 + 0.36 * hash(b.seed + 9)
   const rc = [R, G, B].map((v, i) => Math.max(20, Math.min(245, Math.round((v * k * 0.42 + base[i] * 0.58) * j))))
-  let wc = palette[(hash(b.seed + 11) * palette.length) | 0].map((v) => Math.round(v * (0.9 + 0.12 * hash(b.seed + 12))))
+  const tone = b.home ? b.home.id : b.seed
+  let wc = (b.home?.grey ? [196, 198, 198] : palette[(hash(tone + 11) * palette.length) | 0]).map((v) => Math.round(v * (0.9 + 0.12 * hash(tone + 12))))
   // Жёлтый многоэтажный дом рядом с 1517 — по фото ns.com/dashboard/4seas
   if (Math.hypot(b.cx + 2157, b.cz + 830) < 5) wc = [240, 203, 112]
+  if (b.white) wc = [228, 218, 190]
   stat[roof] = (stat[roof] || 0) + 1; b.mat = roof; b.pitched = pitched
   return [dm(b.h), b.lay + 32 * b.gr, roof + (pitched ? 4 : 0), (rc[0] << 16) | (rc[1] << 8) | rc[2], (wc[0] << 16) | (wc[1] << 8) | wc[2], b.r.flatMap((p) => [dm(p[0]), dm(p[1])])]
 })
@@ -265,11 +281,11 @@ const wet = (x, z) => waterRings.some((w) => x > w.x0 && x < w.x1 && z > w.z0 &&
 const greens = []
 for (const l of land) if (['park', 'garden', 'grass', 'pitch', 'golf_course', 'green', 'recreation_ground', 'village_green', 'playground', 'farmland', 'orchard', 'cemetery', 'stadium', 'track'].includes(l.class)) for (const p of wkt(l.g).polys) greens.push([['pitch', 'stadium', 'track'].includes(l.class) ? 1 : 0, clean(p[0], 0.3).flatMap((q) => [dm(q[0]), dm(q[1])])])
 // Деревья: вершины крон на спутниковой карте высот — настоящее место, рост и ширина.
-const trees = [], free = (x, z) => !(SITES.some((q) => inside(x, z, q.r)) || grid.has(key(x, z)) || solid(x, z, -1) || wet(x, z) || nearRoad(x, z)[0] < -0.6)
+const trees = [], free = (x, z) => !(airside(x, z) || SITES.some((q) => inside(x, z, q.r)) || grid.has(key(x, z)) || solid(x, z, -1) || wet(x, z) || nearRoad(x, z)[0] < -0.6)
 for (const r of canopy.r) {
   const { width: w, height: h, d } = r, kLat = Math.cos((LAT * Math.PI) / 180), taken = new Uint8Array(w * h)
   const m = canopy.fit(r), D = m[2] * m[5] - m[4] * m[3], inv = (i, j) => { const p = i + 0.5 - m[0], q = j + 0.5 - m[1]; return [(p * m[5] - q * m[4]) / D, (q * m[2] - p * m[3]) / D] }
-  const order = []; for (let j = 3; j < h - 3; j++) for (let i = 3; i < w - 3; i++) { const v = d[j * w + i]; if (v >= 4 && v < 60) { let top = true; for (let a = -2; a <= 2 && top; a++) for (let b = -2; b <= 2; b++) if (d[(j + a) * w + i + b] > v || (d[(j + a) * w + i + b] === v && (a < 0 || (!a && b < 0)))) { top = false; break } if (top) order.push(j * w + i) } }
+  const order = []; for (let j = 3; j < h - 3; j++) for (let i = 3; i < w - 3; i++) { const v = d[j * w + i]; if (v >= 3 && v < 60) { let top = true; for (let a = -2; a <= 2 && top; a++) for (let b = -2; b <= 2; b++) if (d[(j + a) * w + i + b] > v || (d[(j + a) * w + i + b] === v && (a < 0 || (!a && b < 0)))) { top = false; break } if (top) order.push(j * w + i) } }
   order.sort((a, b) => d[b] - d[a])
   for (const o of order) {
     if (taken[o]) continue
@@ -320,11 +336,17 @@ for (const p of load('place')) {
 const seen = new Set(), places = []
 // В Викиданных точка Первой церкви стоит на реке; дом на карте — на восточном берегу
 for (const w of wats) if (w.en === 'First Church of Chiang Mai') { w.x = 1938; w.z = 136 }
+// Точка аэропорта в Викиданных — посреди полосы; карточку ставим у терминала
+for (const w of wats) if (w.en === 'Chiang Mai International Airport') { w.x = -1990; w.z = 2110 }
 for (const w of wats) { if (seen.has(w.en) || /^Q\d+$/.test(w.en)) continue; seen.add(w.en); places.push([w.en, w.th && w.th !== w.en ? w.th : '', dm(w.x), dm(w.z), w.wiki ? 2 : /^wat /i.test(w.en) ? 1 : 0, w.w?.some(Boolean) ? w.w : 0, w.ru]) }
 // ── Земля: снимок Sentinel-2, 10 м, плавно растянутый ──
 if (sat[0].r.length) {
-  const G = 1024, V = 1536, buf = Buffer.alloc(G * V * 3); for (let j = 0; j < G; j++) for (let i = 0; i < V; i++) { const c = colorAt(BOX.x0 + ((i + 0.5) / V) * (BOX.x1 - BOX.x0), BOX.z0 + ((j + 0.5) / G) * (BOX.z1 - BOX.z0)); for (let k = 0; k < 3; k++) buf[(j * V + i) * 3 + k] = Math.max(0, Math.min(255, c[k] || 0)) }
-  await sharp(buf, { raw: { width: V, height: G, channels: 3 } }).blur(1.6).jpeg({ quality: 88 }).toFile('web/ground.jpg')
+  const V = 1536, G = Math.round((V * (BOX.z1 - BOX.z0)) / (BOX.x1 - BOX.x0)), buf = Buffer.alloc(G * V * 3)
+  // Доля застройки вокруг: точка снимка — 10 м, во дворах она смешивает крыши с кронами и выходит зеленоватой. Газона там нет — бетон и утоптанная земля
+  const px = (BOX.x1 - BOX.x0) / V, pz = (BOX.z1 - BOX.z0) / G, sum = new Float64Array((V + 1) * (G + 1)), Q = 5; for (let j = 0; j < G; j++) for (let i = 0, s = 0; i < V; i++) { s += grid.has(key(BOX.x0 + (i + 0.5) * px, BOX.z0 + (j + 0.5) * pz)) ? 1 : 0; sum[(j + 1) * (V + 1) + i + 1] = sum[j * (V + 1) + i + 1] + s }
+  const dense = (i, j) => { const a = Math.max(0, i - Q), b = Math.min(V, i + Q + 1), c = Math.max(0, j - Q), d = Math.min(G, j + Q + 1); return (sum[d * (V + 1) + b] - sum[c * (V + 1) + b] - sum[d * (V + 1) + a] + sum[c * (V + 1) + a]) / ((b - a) * (d - c)) }
+  for (let j = 0; j < G; j++) for (let i = 0; i < V; i++) { let c = colorAt(BOX.x0 + (i + 0.5) * px, BOX.z0 + (j + 0.5) * pz); { const m = (c[0] + c[1] + c[2]) / 3, lush = (c[1] - (c[0] + c[2]) / 2) / (m || 1), t = Math.max(0, Math.min(1, (dense(i, j) - 0.12) / 0.16)) * (1 - Math.max(0, Math.min(1, (lush - 0.2) / 0.15))); c = c.map((v, k) => v * (1 - t) + m * [1.09, 0.985, 0.9][k] * t) } for (let k = 0; k < 3; k++) buf[(j * V + i) * 3 + k] = Math.max(0, Math.min(255, c[k] || 0)) }
+  await sharp(buf, { raw: { width: V, height: G, channels: 3 } }).blur(1.6).jpeg({ quality: 94, chromaSubsampling: '4:4:4', mozjpeg: true }).toFile('web/ground.jpg')
 }
 // ── Рельеф: Дойсутхеп и хребет на горизонте ──
 const dem = []
@@ -337,8 +359,20 @@ const dem = []
 // Деревья не растут в бассейне, на корте и сквозь навес
 const bare = [...pools, ...lots.filter((l) => l[0] >= 3).map((l) => { const r = []; for (let i = 0; i < l[1].length; i += 2) r.push([l[1][i] / 10, l[1][i + 1] / 10]); return r })].map((r) => ({ r, x0: Math.min(...r.map((p) => p[0])), x1: Math.max(...r.map((p) => p[0])), z0: Math.min(...r.map((p) => p[1])), z1: Math.max(...r.map((p) => p[1])) })); let felled = 0
 { let n = 0; for (let i = 0; i < trees.length; i += 3) { const x = trees[i] / 10, z = trees[i + 1] / 10; if (bare.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && inside(x, z, b.r))) { felled++; continue } trees[n++] = trees[i]; trees[n++] = trees[i + 1]; trees[n++] = trees[i + 2] } trees.length = n }
+// ── Пустыри ── (tools/empty.mjs): земля, про которую карта молчит
+{ const big = new Map(); for (const b of out) if (b.A > 700 || (b.fl >= 4 && b.A > 250)) for (const [x, z] of b.r.concat([[b.cx, b.cz]])) { const k = Math.floor(x / 45) + ':' + Math.floor(z / 45); (big.get(k) || big.set(k, []).get(k)).push([x, z]) }
+  const nearBig = (x, z) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const p of big.get(Math.floor(x / 45) + i + ':' + (Math.floor(z / 45) + j)) || []) if (Math.hypot(p[0] - x, p[1] - z) < 45) return true; return false }
+  const wild = land.filter((l) => ['golf_course', 'pitch', 'stadium', 'track', 'farmland', 'orchard', 'cemetery', 'playground'].includes(l.class)).flatMap((l) => wkt(l.g).polys.map((p) => bbox(p[0]))), dir = (x, z) => { const q = nearRoad(x, z); return q[0] < 35 && q[1] !== undefined ? { a: Math.atan2(q[2] - z, q[1] - x) + Math.PI / 2 } : null }, quadR = ([x, z, w, d, a]) => { const c = Math.cos(a / 1000), s = Math.sin(a / 1000); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [(x + (i * w * c - j * d * s) / 2) / 10, (z + (i * w * s + j * d * c) / 2) / 10]) }
+  const E = emptyLand({ BOX, hash, inside, trees, colorAt, big: (x, z) => (nearBig(x, z) ? dir(x, z) : null),
+    solids: [...out.map((b) => [b.r, 2]), ...temples.map((t) => [quadR(t), 4]), ...chedis.map((c) => [quadR([c[0], c[1], c[2], c[2], c[4]]), 3]), ...water.map((w) => [pts(w[1]), 1]), ...lots.map((l) => [pts(l[1]), 1]), ...[...marks, ...malls].map((m) => [pts(m[2]), 3]), ...[...yards, ...plazas].map((y) => [y.r, 0])],
+    lines: [...roads.map((r) => [pts(r[4]), r[1] / 20 + 1.5]), ...walls.map((w) => [pts(w[1]), 4]), ...fences.map((f) => [pts(f[1]), 0.8])],
+    skip: (x, z) => air.on(x, z) || airside(x, z) || SITES.some((s) => inside(x, z, s.r)) || wild.some((b) => inB(b, x, z) && inside(x, z, b.r)) })
+  for (const r of E.lots) lots.push([0, flatDm(r), 1])
+  for (let i = 0; i < E.bushes.length; i += 3) trees.push(dm(E.bushes[i]), dm(E.bushes[i + 1]), dm(E.bushes[i + 2]))
+  const head = Buffer.alloc(16); [E.W, E.H, Math.round(BOX.x0 * 10), Math.round(BOX.z0 * 10)].forEach((v, i) => head.writeInt32LE(v, i * 4)); fs.writeFileSync('web/land.bin', zlib.gzipSync(Buffer.concat([head, Buffer.from(E.grid)]), { level: 9 }))
+  console.log('пустыри: занято, трава, земля, твёрдое, га', E.ha.join(' '), '| стоянок', E.lots.length, '| кустов', E.bushes.length / 3, '| самолётов принято за дома', parked, '| land.bin КБ', Math.round(fs.statSync('web/land.bin').size / 1024)) }
 for (const q of MARKS) if (!q[3]) console.log('нет дома для модели', q[0], q[1], q[2])
-const city = { lots, malls, marks, box: [BOX.x0, BOX.z0, BOX.x1, BOX.z1].map(Math.round), buildings, temples, chedis, roads, names, water, greens, trees, walls, fences, sights, furn, signs, places, dem, yards: [...yards, ...plazas].map((y) => clean(y.r, 0.3).flatMap((q) => [dm(q[0]), dm(q[1])])) }
+const { on: _on, ...airOut } = air, city = { air: airOut, lots, malls, marks, box: [BOX.x0, BOX.z0, BOX.x1, BOX.z1].map(Math.round), buildings, temples, chedis, roads, names, water, greens, trees, walls, fences, sights, furn, signs, places, dem, yards: [...yards, ...plazas].map((y) => clean(y.r, 0.3).flatMap((q) => [dm(q[0]), dm(q[1])])) }
 const z = zlib.gzipSync(JSON.stringify(city), { level: 9 }); fs.writeFileSync('web/city.bin', z)
 console.log('bake:', await bakeAll(city))
 console.log(report)

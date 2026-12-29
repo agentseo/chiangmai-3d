@@ -109,8 +109,9 @@ export function trees(scene, list, tex) {
       writeMat4(pMats, pi * 16, x, 0, z, a, h * 0.95); pCols[pi++] = c.getHex()
       continue
     }
-    const w = h * (h > 13 ? 1.15 : 0.95) * (0.85 + r() * 0.35); c.setHSL(0.18 + r() * 0.1, 0.18 + r() * 0.24, 0.66 + r() * 0.28)
-    writeMat4(tMats, ti * 16, x, -0.05, z, a, w, h, w); tCols[ti++] = c.getHex()
+    // Куст: крона шире роста и без ствола — ствол ушёл в землю
+    const bush = h < 3.4, w = h * (bush ? 1.5 : h > 13 ? 1.15 : 0.95) * (0.85 + r() * 0.35); c.setHSL(0.18 + r() * 0.1, 0.18 + r() * 0.24, 0.66 + r() * 0.28)
+    writeMat4(tMats, ti * 16, x, bush ? -h * 0.42 : -0.05, z, a, w, bush ? h * 1.42 : h, w); tCols[ti++] = c.getHex()
   }
   const tm = mat(tex.tree), pm = mat(tex.palm)
   lod(scene, 'tree', tm, { mats: tMats.subarray(0, ti * 16), colors: tCols.subarray(0, ti) }, [[170, cards(5, 0.5, 0, 1, [[0.55, 0.9], [0.72, 0.8], [0.86, 0.5]])], [700, cards(3, 0.5, 0, 1, [[0.66, 0.8]])], [6500, cards(2, 0.5, 0, 1)]], { shadow: 2, receive: false })

@@ -96,10 +96,21 @@ export function ground(scene, city, tex) {
     fragment: { roughnessmap_fragment: `#include <roughnessmap_fragment>
  float pd=wet<.01?0.:pud(vW.xz)*smoothstep(.55,1.,wet)*(1.-smoothstep(.15,.5,green));roughnessFactor=mix(roughnessFactor,.62,wet);roughnessFactor=mix(roughnessFactor,.05,pd);diffuseColor.rgb*=1.-.42*wet-.22*pd;`, normal_fragment_maps: `#include <normal_fragment_maps>
  if(wet>.3){float dn=distance(cameraPosition,vW);if(dn<45.){vec2 dr=drops(vW.xz,time)*rain*(.05+.16*pd)*(1.-dn/45.);normal=normalize(normal+(viewMatrix*vec4(dr.x,0.,dr.y,0.)).xyz);}}`, color_fragment: `vec2 p=vW.xz,uv=(p-gbox.xy)/(gbox.zw-gbox.xy);vec3 k=texture2D(gmask,uv).rgb;if(k.r>.5)discard;
- vec3 s=sat(p+vec2(ns(p*.05),ns(p*.05+7.))*14.-7.);float green=smoothstep(-.012,.05,s.g-.5*(s.r+s.b)*1.0);green=max(green*.95,k.g);green*=.75+.25*smoothstep(.2,.6,ns(p*.11));
- vec3 gr=texture2D(ggrass,p/3.1).rgb*.6+texture2D(ggrass,p/17.).rgb*.4,di=texture2D(gdirt,p/4.3).rgb,pv=texture2D(gpave,p/3.).rgb;
- vec3 far=s*1.35+.015;float d=smoothstep(120.,900.,distance(cameraPosition,vW));
- vec3 g=gr*mix(vec3(.62,.72,.4),vec3(.9,.86,.5),ns(p*.02))*1.1,e=mix(di*.95,pv*vec3(.82,.79,.74),smoothstep(.35,.7,ns(p*.04+3.)));
+ vec3 s=sat(p+vec2(ns(p*.05),ns(p*.05+7.))*14.-7.);float green=smoothstep(.02,.45,(s.g-.5*(s.r+s.b))/(.333*(s.r+s.g+s.b)+.004));green=max(green*.95,k.g);green*=.75+.25*smoothstep(.2,.6,ns(p*.11));
+ float dist=distance(cameraPosition,vW),wash=smoothstep(30.,150.,dist);
+ // Один и тот же рисунок в двух поворотах и масштабах, смешанный пятнами: ковра из одинаковых клеток не видно, а вдали остаётся ровный цвет
+ vec2 pr=mat2(.79,-.61,.61,.79)*p;float mixn=smoothstep(.3,.7,ns(p*.17+9.));
+ vec3 ga=mix(texture2D(ggrass,p/3.1).rgb,texture2D(ggrass,pr/4.7).rgb,mixn),da=mix(texture2D(gdirt,p/4.3).rgb,texture2D(gdirt,pr/6.1).rgb,mixn);
+ vec3 gr=mix(ga,textureLod(ggrass,p/3.1,9.).rgb,wash*.85),di=mix(da,textureLod(gdirt,p/4.3,9.).rgb,wash*.85),pv=mix(texture2D(gpave,p/3.).rgb,textureLod(gpave,p/3.,9.).rgb,smoothstep(80.,300.,dist)*.7);
+ vec3 far=s*1.35+.015;float d=smoothstep(120.,900.,dist);
+ vec3 g=gr*mix(vec3(.62,.72,.4),vec3(.9,.86,.5),ns(p*.02))*.95,el=vec3(dot(di,vec3(.333))),e=el*mix(vec3(1.12,.94,.68),vec3(1.34,1.12,.82),ns(p*.045+3.));
+ // Светлая серая земля на снимке — бетон и щебень; рисунок грунта сам по себе желтит, поэтому цвет задаём отдельно
+ float hardk=smoothstep(.07,.2,(s.r+s.g+s.b)/3.)*(1.-smoothstep(.05,.13,s.r-s.b));e=mix(e,el*vec3(1.16,1.11,1.03),hardk*.85);
+ // Проплешины в траве и трава на голой земле: кромка рваная
+ green=clamp(green+(ns(p*.31)-.5)*.35*(1.-abs(green*2.-1.))+(ns(p*1.3)-.5)*.25*(1.-abs(green*2.-1.)),0.,1.);
+
+ // Трава сухого сезона: не изумруд, а оливковая, местами выгоревшая
+ g=mix(g,vec3(dot(g,vec3(.3,.6,.1)))*vec3(1.02,1.,.7),.24);g=mix(g,vec3(dot(g,vec3(.3,.6,.1)))*vec3(1.3,1.12,.72),smoothstep(.45,.8,ns(p*.028+21.))*.6);
  e=mix(e,pv*vec3(1.05,.98,.88),k.b*.85);vec3 near=mix(e,g,green);near*=.72+.5*ns(p*.35)*.5+.14;
  diffuseColor.rgb=mix(near,mix(near,far,.55),d);` },
   })
