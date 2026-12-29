@@ -14,6 +14,7 @@ const ac = (x, y) => [at(x, y, 46, 30, 0.04, 0.3, STEEL), at(x + 6, y + 4, 22, 2
 // Навес: пластина с наклоном наружу
 const shed = (x, y, w, d, c, drop = 0.22, t = 0.05) => ({ geo: new T.BoxGeometry((w / 256) * BAY, t, Math.hypot(d, drop)), x: BAY - ((x + w / 2) / 256) * BAY, y: FLOOR - (y / 256) * FLOOR - drop / 2, z: d / 2, rx: Math.atan2(drop, d), c })
 const W = 0xffffff
+// Лицо вывески в 28 см от стены: что выступает дальше 20 см, держим в far — под вывеской эти детали не строим
 // fix — свои цвета, tint — красится цветом дома; near — мелочь, видна только вблизи, far — крупное
 const KIT = {
   louvre: { near: { fix: [22, 98, 174].flatMap((x) => [...frame(x, 64, 60, 122, 0xf0ede6), at(x + 29, 64, 2, 122, 0, 0.05, 0x4c665c)]).concat(at(12, 194, 232, 10, 0, 0.16, 0xe8e4da)) } },
@@ -28,10 +29,10 @@ const KIT = {
   small: { near: { fix: [...frame(96, 74, 62, 62), ...bars(96, 74, 62, 62, 2)] } },
   condo: { far: { tint: [at(0, 224, 256, 14, 0, 0.95, W), at(0, 20, 5, 204, 0, 0.95, W)], fix: [at(5, 166, 251, 58, 0.88, 0.03, 0x7fa0a8), at(5, 162, 251, 5, 0.86, 0.07, 0xd8dcdc)] } },
   condoAC: { near: { fix: [...frame(20, 60, 126, 150, 0xbcc3c4), ...bars(20, 60, 126, 150, 2, 0xbcc3c4)] }, far: { fix: [...ac(182, 64), ...ac(182, 128)], tint: [at(0, 234, 256, 14, 0, 0.32, W)] } },
-  school: { near: { fix: [...frame(8, 70, 240, 96, 0xe8e4da), ...bars(8, 70, 240, 96, 6, 0xe8e4da)], tint: [at(0, 56, 256, 10, 0, 0.3, W)] } },
+  school: { near: { fix: [...frame(8, 70, 240, 96, 0xe8e4da), ...bars(8, 70, 240, 96, 6, 0xe8e4da)] }, far: { tint: [at(0, 56, 256, 10, 0, 0.3, W)] } },
   shopglass: { near: { fix: [at(8, 68, 6, 188, 0, 0.09, 0xc8c6c0), at(242, 68, 6, 188, 0, 0.09, 0xc8c6c0), at(122, 74, 12, 178, 0, 0.07, 0xc8c6c0), at(14, 68, 228, 6, 0, 0.09, 0xc8c6c0), at(14, 246, 228, 10, 0, 0.12, 0x8d8a84)], tint: [at(0, 30, 8, 226, 0, 0.16, W), at(248, 30, 8, 226, 0, 0.16, W)] } },
   open: { near: { fix: [at(0, 34, 256, 13, 0, 0.12, 0x7a5a3a)], tint: [at(0, 47, 10, 209, 0, 0.18, W), at(246, 47, 10, 209, 0, 0.18, W)] } },
-  shutter: { near: { fix: [at(12, 44, 232, 18, 0, 0.24, 0x5d6266), at(10, 62, 6, 194, 0, 0.09, 0x6b7074), at(240, 62, 6, 194, 0, 0.09, 0x6b7074), at(14, 246, 228, 8, 0, 0.06, 0x5d6266)] } },
+  shutter: { far: { fix: [at(12, 44, 232, 18, 0, 0.24, 0x5d6266)] }, near: { fix: [at(10, 62, 6, 194, 0, 0.09, 0x6b7074), at(240, 62, 6, 194, 0, 0.09, 0x6b7074), at(14, 246, 228, 8, 0, 0.06, 0x5d6266)] } },
   curtain: { near: { fix: [0, 64, 128, 192].map((x) => at(x, 0, 4, 218, 0, 0.1, 0x8fa3ac)).concat(at(0, 218, 256, 8, 0, 0.14, 0x9fb1b8)) } },
   mall: { near: { fix: [0, 64, 128, 192].map((x) => at(x, 0, 5, 250, 0, 0.12, 0xd9d6cf)) } },
   brick: { near: { fix: [34, 146].flatMap((x) => [...frame(x, 62, 76, 128, 0xe9e0cc, 0.09, 7), at(x + 37, 62, 2, 128, 0, 0.05, 0x3c4a3e), at(x - 12, 196, 100, 10, 0, 0.2, 0xe9e0cc)]).concat(at(0, 0, 256, 12, 0, 0.14, 0xe4dac4)) } },
@@ -57,6 +58,8 @@ export function relief(scene, raw, eaves, hit) {
   // Над лавкой с вывеской балкон и навес не строим: они закрывают надпись
   const shown = new Map(), key = (x, z) => Math.floor(x / 10) * 4096 + Math.floor(z / 10)
   const board = (x, z, tx, tz, bw, y0, y1) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const s of shown.get(key(x + i * 10, z + j * 10)) || []) { const dx = s.x - x, dz = s.z - z; if (Math.abs(dx * tz - dz * tx) < 0.6 && Math.abs(dx * tx + dz * tz) < (bw + s.W) / 2 + 0.3 && s.y + s.h / 2 > y0 && s.y - s.h / 2 < y1) return true } return false }
+  // Вывеска во внутреннем углу: детали боковой стены, которые выступают на d метров, не должны заходить перед ней
+  const beside = (ax, az, bx, bz, nx, nz, d, y0, y1) => { const x = (ax + bx) / 2, z = (az + bz) / 2; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const s of shown.get(key(x + i * 10, z + j * 10)) || []) { const sx = Math.sin(s.yaw), sz = Math.cos(s.yaw); if (Math.abs(sx * nx + sz * nz) > 0.8 || s.y + s.h / 2 < y0 || s.y - s.h / 2 > y1) continue; for (const e of [0, d / 2, d]) for (const q of [0, 0.25, 0.5, 0.75, 1]) { const px = ax + (bx - ax) * q + nx * e - s.x, pz = az + (bz - az) * q + nz * e - s.z, f = px * sx + pz * sz; if (f > -0.1 && f < 4 && Math.abs(px * sz - pz * sx) < s.W / 2 + 0.05) return true } } return false }
   const cells = (b) => {
     const o = [], eave = eaves[b]; if (!(eave > 0)) return o
     const s = off[b], m = (off[b + 1] - s) / 2, n = Math.max(1, Math.round(eave / FLOOR)), fh = eave / Math.max(0.01, n - 0.02), lay = lays[b] & 31, gr = lays[b] >> 5, awn = eave > 3.9 && (gr === L.shopglass || gr === L.open) && hash(b) < 0.7
@@ -67,9 +70,9 @@ export function relief(scene, raw, eaves, hit) {
         const mx = ax + (dx * (q + 0.5)) / u, mz = az + (dz * (q + 0.5)) / u, ex = ax + (dx * (q + 1)) / u, ez = az + (dz * (q + 1)) / u
         for (let v = 0; v < n; v++) {
           const y = v * fh, near = hit(mx + nx * 0.4, mz + nz * 0.4, y + 1.5), wide = !near && [-0.45, 0, 0.45].every((t) => !hit(mx + nx * 1.1 + (dx / l) * bw * t, mz + nz * 1.1 + (dz / l) * bw * t, y + 1.5)); if (near) continue
-          const sign = board(mx, mz, dx / l, dz / l, bw, y - 0.2, y + fh)
-          for (const k of byLayer.get(v ? lay : gr) || []) if ((wide && !sign) || !kinds[k].out) o.push([k, ex, ez, y, nx, nz, bw / BAY, fh / FLOOR])
-          if (!v && awn && wide && !board(mx, mz, dx / l, dz / l, bw, 2, 2.95)) o.push([awning, ex, ez, y, nx, nz, bw / BAY, 1])
+          const sign = board(mx, mz, dx / l, dz / l, bw, y - 0.2, y + fh), s0 = [ax + (dx * q) / u, az + (dz * q) / u, ex, ez, nx, nz], side = beside(...s0, 1, y - 0.6, y + fh), tight = side && beside(...s0, 0.2, y - 0.6, y + fh)
+          for (const k of byLayer.get(v ? lay : gr) || []) if (kinds[k].out ? wide && !sign && !side : !tight) o.push([k, ex, ez, y, nx, nz, bw / BAY, fh / FLOOR])
+          if (!v && awn && wide && !side && !board(mx, mz, dx / l, dz / l, bw, 2, 2.95)) o.push([awning, ex, ez, y, nx, nz, bw / BAY, 1])
         }
       }
     }

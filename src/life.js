@@ -395,7 +395,7 @@ export function signs(scene, list, renderer = null) {
     if (n > 2) continue
     // В младших 6 битах ширина места, выше — высота свеса крыши, дм. Доска, которая не влезает под крышу, остаётся только в поиске
     const top = (w >> 6) / 10, W = Math.min((w & 63) / 10, 1.3 + name.length * 0.24), h = Math.min(0.95, W * 0.3, top - 1.8), yaw = a / 100
-    const sx = x / 10 + Math.sin(yaw) * 0.16, sz = z / 10 + Math.cos(yaw) * 0.16, sy = Math.min(3.25, top - h / 2 - 0.05) + n * 0.98
+    const sx = x / 10 + Math.sin(yaw) * 0.21, sz = z / 10 + Math.cos(yaw) * 0.21, sy = Math.min(3.25, top - h / 2 - 0.05) + n * 0.98
     if (sy + h / 2 > top || h < 0.35) continue; taken.set(k, n + 1)
     const obj = { name, cat, x: sx, z: sz, y: sy, yaw, W, h, m: mat4(sx, sy, sz, yaw, W, h, 0.14) }
     all.push(obj)
