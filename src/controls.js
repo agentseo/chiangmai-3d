@@ -1,0 +1,62 @@
+import * as T from 'three'
+// Управление как в шутере: мышь — взгляд, WASD — туда, куда смотришь. Пешком и в полёте одинаково.
+const SENS = 0.0021, EYE = 1.7, ease = (k) => k * k * (3 - 2 * k), clamp = T.MathUtils.clamp
+export function controls({ cam, canvas, pad, wall, hit, box, tourPath, on }) {
+  const keys = new Set(), vel = new T.Vector3(), want = new T.Vector3(), fwd = new T.Vector3(), tgt = new T.Vector3(), e = new T.Euler(0, 0, 0, 'YXZ'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const c = { mode: 'fly', yaw: 0, pitch: 0, speed: 1, tour: false, locked: false, paused: false }
+  let flight = null, tk = 0, vy = 0, drag = null
+  const sync = () => { e.setFromQuaternion(cam.quaternion, 'YXZ'); c.yaw = e.y; c.pitch = clamp(e.x, -1.5, 1.5) }, aim = () => cam.rotation.set(c.pitch, c.yaw, 0, 'YXZ')
+  const turn = (dx, dy, k) => { if (flight || c.tour || c.paused) return; c.yaw -= dx * k; c.pitch = clamp(c.pitch - dy * k, -1.5, 1.5) }
+  // ── Захват мыши ──
+  c.lock = () => { if (c.locked || c.paused || matchMedia('(pointer: coarse)').matches) return; if (!canvas.requestPointerLock) return on.nolock(); canvas.focus({ preventScroll: true }); try { canvas.requestPointerLock()?.catch?.(() => on.nolock()) } catch { on.nolock() } }
+  document.addEventListener('pointerlockerror', () => on.nolock())
+  c.unlock = () => document.pointerLockElement && document.exitPointerLock()
+  document.addEventListener('pointerlockchange', () => { c.locked = document.pointerLockElement === canvas; if (!c.locked) keys.clear(); on.lock(c.locked) })
+  document.addEventListener('mousemove', (q) => { if (c.locked && Math.abs(q.movementX) < 400 && Math.abs(q.movementY) < 400) turn(q.movementX, q.movementY, SENS) })
+  canvas.addEventListener('pointerdown', (q) => { c.cancel(); if (q.pointerType === 'mouse' && q.button === 0) c.lock(); if (!drag) drag = { id: q.pointerId, x: q.clientX, y: q.clientY } })
+  addEventListener('pointermove', (q) => { if (drag?.id !== q.pointerId || c.locked) return; turn(q.clientX - drag.x, q.clientY - drag.y, 0.0042); drag.x = q.clientX; drag.y = q.clientY })
+  for (const k of ['pointerup', 'pointercancel']) addEventListener(k, (q) => { if (drag?.id === q.pointerId) drag = null })
+  canvas.addEventListener('wheel', (q) => { q.preventDefault(); if (c.mode !== 'fly' || c.paused) return; c.speed = clamp(c.speed * (q.deltaY < 0 ? 1.2 : 1 / 1.2), 0.2, 6); on.speed(c.speed) }, { passive: false })
+  // ── Клавиши ──
+  const MOVE = /^(Key[WASDEQC]|Arrow\w+|Space|Shift\w+)$/, typing = () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName) || !!document.querySelector('dialog[open]')
+  addEventListener('keydown', (q) => { if (typing() || c.paused || q.ctrlKey || q.metaKey || q.altKey) return; if (MOVE.test(q.code)) { if (document.activeElement?.tagName === 'BUTTON' && q.code === 'Space') return; q.preventDefault(); keys.add(q.code); if (!/Shift/.test(q.code)) c.cancel() } else if (q.code === 'KeyF' && !q.repeat) c.setMode(c.mode === 'fly' ? 'walk' : 'fly') })
+  addEventListener('keyup', (q) => keys.delete(q.code)); addEventListener('blur', () => keys.clear())
+  // ── Перелёты и облёт ──
+  c.cancel = () => { if (flight?.land) return; if (flight) { flight = null; sync() } c.stopTour() }
+  c.stopTour = () => { if (!c.tour) return; c.tour = false; sync(); on.tour(false) }
+  c.startTour = () => { if (c.mode === 'walk') c.setMode('fly'); flight = null; c.tour = true; tk = 0; on.tour(true) }
+  // Дуга перелёта. Если она задевает крышу, летим иначе: вверх, поверху, вниз
+  const arc = (f, q) => { const far = Math.hypot(f.p0.x - f.p1.x, f.p0.z - f.p1.z); return f.p0.y + (f.p1.y - f.p0.y) * q + Math.sin(q * Math.PI) * Math.min(260, far * 0.16) }
+  const plan = (f) => { const far = Math.hypot(f.p0.x - f.p1.x, f.p0.z - f.p1.z), n = Math.ceil(far / 1.5); let roof = 0, bad = false; for (let i = 0; i <= n; i++) { const q = i / n || 0, o = hit(f.p0.x + (f.p1.x - f.p0.x) * q, f.p0.z + (f.p1.z - f.p0.z) * q, 0); if (!o) continue; roof = Math.max(roof, o.h); if (arc(f, q) < o.h + 1) bad = true } if (bad) { f.top = Math.max(roof + 4, f.p0.y, f.p1.y); f.sec = Math.max(f.sec, 1.4) } return f }
+  const fly = (p, t, sec, land) => { const d = cam.getWorldDirection(new T.Vector3()); flight = plan({ p0: cam.position.clone(), t0: cam.position.clone().addScaledVector(d, 60), p1: new T.Vector3(...p), t1: new T.Vector3(...t), k: calm ? 0.999 : 0, sec, land }); vel.set(0, 0, 0) }
+  const setM = (m) => { c.mode = m; cam.near = m === 'walk' ? 0.12 : 0.5; cam.updateProjectionMatrix(); vy = 0; on.mode(m) }
+  // Точка прибытия внутри здания поднимается над его крышей
+  const above = ([x, y, z]) => { for (let i = 0, o; i < 8 && (o = hit(x, z, y - 1.5)); i++) y = o.h + 5; return [x, y, z] }
+  c.go = (p, t, sec = 2.4) => { p = above(p); c.stopTour(); if (c.mode === 'walk') setM('fly'); fly(p, t, sec, false) }
+  const free = (x, z) => { x = clamp(x, box[0] + 2, box[2] - 2); z = clamp(z, box[1] + 2, box[3] - 2); if (ok(x, z)) return [x, z]; for (let q = 1; q < 90; q += 1.5) for (let a = 0; a < 16; a++) { const X = x + Math.cos(a / 2.546) * q, Z = z + Math.sin(a / 2.546) * q; if (ok(X, Z)) return [X, Z] } return [x, z] }
+  // Приземлиться в точке и идти пешком, сохранив направление взгляда
+  c.land = (x, z, sec) => { c.stopTour(); flight = null; const [X, Z] = free(x, z), sx = -Math.sin(c.yaw), sz = -Math.cos(c.yaw), far = Math.hypot(X - cam.position.x, Z - cam.position.z, cam.position.y); setM('walk'); fly([X, EYE, Z], [X + sx * 60, EYE, Z + sz * 60], sec ?? clamp(0.35 + far / 260, 0.4, 2), true) }
+  c.setMode = (m) => { if (m === c.mode && !flight) return; if (c.tour) c.stopTour(); if (flight) { flight = null; sync() } if (m === 'walk') c.land(cam.position.x, cam.position.z); else { setM('fly'); vel.y = 14 } }
+  c.look = (p, t) => { cam.position.set(...p); cam.lookAt(...t); sync() }
+  // ── Движение ──
+  const RING = [...Array(8)].map((_, i) => [Math.cos((i * Math.PI) / 4) * 0.34, Math.sin((i * Math.PI) / 4) * 0.34]), ok = (x, z) => !wall(x, z) && !RING.some(([i, j]) => wall(x + i, z + j)), solid = (x, y, z) => hit(x, z, y - 0.7)
+  c.move = (dt) => {
+    const p = cam.position
+    if (c.tour) { const n = tourPath.length; tk += dt; let i = 0, a = tk; while (a > tourPath[i % n][2]) a -= tourPath[i++ % n][2]; const P = (j) => tourPath[(j + n * 9) % n], k = a / P(i)[2], cr = (w) => new T.CatmullRomCurve3([P(i - 1)[w], P(i)[w], P(i + 1)[w], P(i + 2)[w]].map((v) => new T.Vector3(...v)), false, 'centripetal').getPoint((1 + ease(k)) / 3); p.copy(cr(0)); const o = hit(p.x, p.z, p.y - 6); if (o) p.y = o.h + 6; cam.lookAt(cr(1)); return }
+    if (flight) { const f = flight; f.k = Math.min(1, f.k + dt / f.sec); const q = f.top ? ease(clamp((f.k - 0.28) / 0.44, 0, 1)) : ease(f.k); p.lerpVectors(f.p0, f.p1, q); p.y = !f.top ? arc(f, q) : f.k < 0.5 ? f.p0.y + (f.top - f.p0.y) * ease(Math.min(1, f.k / 0.28)) : f.top + (f.p1.y - f.top) * ease(clamp((f.k - 0.72) / 0.28, 0, 1)); tgt.lerpVectors(f.t0, f.t1, q); if (tgt.distanceToSquared(p) > 4) cam.lookAt(tgt); if (f.k >= 1) { flight = null; sync() } return }
+    aim(); const has = (...k) => (k.some((v) => keys.has(v)) ? 1 : 0), f = has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown') - pad.y, s = has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft') + pad.x, fast = has('ShiftLeft', 'ShiftRight') || Math.hypot(pad.x, pad.y) > 1.25, sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), len = Math.max(1, Math.hypot(f, s))
+    if (c.mode === 'walk') {
+      want.set((-sy * f + cy * s) / len, 0, (-cy * f - sy * s) / len).multiplyScalar(fast ? 9 : 4); vel.x += (want.x - vel.x) * (1 - Math.exp(-dt * 14)); vel.z += (want.z - vel.z) * (1 - Math.exp(-dt * 14))
+      if (!ok(p.x, p.z)) { const [X, Z] = free(p.x, p.z); p.x = X; p.z = Z }
+      // Мелкими шагами: на бегу не проскочить тонкую стену
+      const n = Math.max(1, Math.ceil((Math.hypot(vel.x, vel.z) * dt) / 0.2)); for (let i = 0; i < n; i++) { const dx = (vel.x * dt) / n, dz = (vel.z * dt) / n; if (ok(p.x + dx, p.z)) p.x += dx; else vel.x = 0; if (ok(p.x, p.z + dz)) p.z += dz; else vel.z = 0 }
+      p.x = clamp(p.x, box[0], box[2]); p.z = clamp(p.z, box[1], box[3]); if (keys.has('Space') && p.y <= EYE + 0.001) vy = 4.6; vy -= 13 * dt; p.y += vy * dt; if (p.y <= EYE) { p.y = EYE; vy = 0 } return
+    }
+    const up = has('Space', 'KeyE') - has('KeyC', 'KeyQ'), v = clamp(p.y * 0.55, 13, 190) * c.speed * (fast ? 3 : 1); fwd.set(-sy * Math.cos(c.pitch), Math.sin(c.pitch), -cy * Math.cos(c.pitch))
+    want.copy(fwd).multiplyScalar(f).add(tgt.set(cy * s, up, -sy * s)); if (want.lengthSq() > 1) want.normalize(); want.multiplyScalar(v); vel.lerp(want, 1 - Math.exp(-dt * 7)); if (vel.lengthSq() < 1e-4) vel.set(0, 0, 0)
+    const o = solid(p.x, p.y, p.z); if (o) p.y = o.h + 1.2
+    const n = Math.min(24, Math.max(1, Math.ceil((vel.length() * dt) / 1.5))); for (let i = 0; i < n; i++) { const k = dt / n; if (!solid(p.x + vel.x * k, p.y, p.z)) p.x += vel.x * k; else vel.x = 0; if (!solid(p.x, p.y, p.z + vel.z * k)) p.z += vel.z * k; else vel.z = 0; if (!solid(p.x, p.y + vel.y * k, p.z)) p.y += vel.y * k; else vel.y = 0 }
+    p.x = clamp(p.x, box[0] - 500, box[2] + 500); p.z = clamp(p.z, box[1] - 500, box[3] + 500); p.y = clamp(p.y, 1.3, 2200)
+  }
+  return Object.assign(c, { free, ok, busy: () => !!flight })
+}

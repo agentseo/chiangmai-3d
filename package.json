@@ -1,0 +1,33 @@
+{
+  "name": "chiangmai-3d",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "fetch": "node tools/overture.mjs && node tools/osmapi.mjs && node tools/rasters.mjs heights && node tools/rasters.mjs color && node tools/canopy.mjs",
+    "names": "node tools/names.mjs",
+    "data": "node tools/pack.mjs",
+    "build": "esbuild src/main.js --bundle --minify --format=esm --outfile=web/app.js",
+    "serve": "node tools/serve.mjs",
+    "shots": "node tools/shots.mjs",
+    "check": "node tools/ui.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@duckdb/node-api": "^2.0.1-r.2",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "esbuild": "^0.28.2",
+    "geotiff": "^3.0.5",
+    "meshoptimizer": "^1.3.0",
+    "playwright-core": "^1.66.1",
+    "proj4": "^2.23.1",
+    "sharp": "^0.35.6",
+    "three": "^0.188.0"
+  },
+  "private": true
+}
