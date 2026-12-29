@@ -53,3 +53,9 @@ node tools/perf.mjs [папка] [1]  # загрузка, кадры и проф
 - Браузер в проверках открывать только через `noLock` (`tools/nolock.mjs`): скрытый Edge иначе запирает настоящую мышь владельца. Проверки с настоящим захватом — только с его согласия.
 - Новое место «как на фото»: сначала найти фото и сверить контур со спутником (`tools/reconcile.mjs`), потом ставить сценку или вывеску. Квартал целиком — `SITES` в `tools/pack.mjs` и модель в `src/landmarks.js`.
 - Ссылка на место: `?at=x,y,z,yaw,pitch&mode=walk&hour=20&weather=fog&place=<en>` или `?find=<id находки>&hour=20`. Собирает и читает её `src/main.js` (`link`, `openLink`).
+
+## Публикация
+
+- Vercel, проект `chiangmai-3d`: https://chiangmai-3d.vercel.app, поддомен `chiangmai.lapinalex.ru` (DNS в Cloudflare).
+- Выкладка только после «да» владельца: `vercel deploy --cwd web --project chiangmai-3d --prod --yes --scope <команда>`. Без `--project` CLI по имени папки может попасть в чужой проект `web`.
+- После выкладки: `CM_TEMP=… node tools/live.mjs <адрес> [снимок.jpg]`.
