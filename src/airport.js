@@ -4,6 +4,7 @@ import * as T from 'three'
 import { merge, brick, lathe, glow, painted, patch, lod, mat4, dice, freeze, area, NOISE, pi, tau } from './util.js'
 import { pairs } from './city.js'
 import { sign } from './landmarks.js'
+import { flights } from './flights.js'
 const RUNWAY = 0x4a4b4e, TAXI = 0x57585a, APRON = 0xaaa08a, WHITE = 0xe6e6e0, YELLOW = 0xe0b020, BODY = 0xeff0ee, GREY = 0xb9bec4, DARK = 0x1a2028, GLASS = 0x22303c
 // ── Плоскости: рисуются строго по порядку и глубину не пишут, поэтому не мигают друг с другом ──
 class Flat {
@@ -47,7 +48,7 @@ function hip(x, z, w, d, y0, y1) {
 }
 const LIVERY = [0xc62828, 0x5b2a86, 0xd9862b, 0x1f5fa8, 0x2b8a5b, 0xe0b020, 0x1d2f5c, 0xc2447a]
 export function airport(scene, a) {
-  if (!a?.runway?.length) return { update() {}, planes: 0, solids: [] }
+  if (!a?.runway?.length) return { update() {}, near: () => false, flights: { list: [] }, planes: 0, solids: [] }
   const run = a.runway.map(([w, p]) => ({ w: w / 10, p: pairs(p) })), taxi = a.taxi.map(([w, p]) => ({ w: w / 10, p: pairs(p) }))
   // ── Покрытия ──
   const base = new Flat(), way = new Flat(), strip = new Flat(), paint = new Flat()
@@ -82,7 +83,11 @@ export function airport(scene, a) {
   lod(scene, 'airlight', painted('airlight'), lights.map(([m]) => [m]), [[2600, merge([brick(0, 0, 0, 1, 1, 1, 0x8a8a86)])]])
   { const m = new T.InstancedMesh(new T.SphereGeometry(0.75, 6, 4), patch(new T.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, blending: T.AdditiveBlending }), 'airglow', { fragment: { color_fragment: '#include <color_fragment>\n diffuseColor.rgb*=night;if(night<.02)discard;' } }), lights.length); lights.forEach(([q, c], i) => { m.setMatrixAt(i, q); m.setColorAt(i, c) }); m.frustumCulled = false; m.name = 'airglow'; scene.add(m) }
   // ── Стоянки ──
-  const rnd = dice(18), J = [], P = [], solids = [], away = (p) => Math.min(...a.parks.map(([x, z]) => Math.hypot(p[0] - x / 10, p[1] - z / 10))), gates = a.bridges.map((b) => { const p = pairs(b); return away(p[0]) < away(p.at(-1)) ? p.reverse() : p }) /* на карте часть галерей нарисована от самолёта к вокзалу */, docked = new Map(); a.parks.forEach(([x, z, h], i) => { if (rnd() < 0.24) return; const yaw = h / 1000, gate = gates.findIndex((g) => { const p = g.at(-1), u = p[0] - x / 10, v = p[1] - z / 10, along = u * Math.sin(yaw) + v * Math.cos(yaw); return Math.abs(u * Math.cos(yaw) - v * Math.sin(yaw)) < 5 && along < 6 && along > -30 }), small = rnd() < 0.22 && gate < 0, back = small ? 13.4 : 18.8, c = LIVERY[(rnd() * LIVERY.length) | 0]
+  const rnd = dice(18), J = [], P = [], solids = [], away = (p) => Math.min(...a.parks.map(([x, z]) => Math.hypot(p[0] - x / 10, p[1] - z / 10))), gates = a.bridges.map((b) => { const p = pairs(b); return away(p[0]) < away(p.at(-1)) ? p.reverse() : p }) /* на карте часть галерей нарисована от самолёта к вокзалу */, docked = new Map(), bays = []
+  // Рейсам отданы три стоянки, к которым можно подъехать, не задев соседей: полоса 130 м за стоянкой пуста
+  const roomy = a.parks.map(([x, z, h], i) => { const s = Math.sin(h / 1000), k = Math.cos(h / 1000); return a.parks.every(([p, q], j) => { if (i === j) return true; const u = (p - x) / 10, v = (q - z) / 10, back = -(u * s + v * k), side = Math.abs(u * k - v * s); return side > 41 || back < -45 || back > 150 }) }), frees = new Set(a.parks.map((_, i) => i).filter((i) => roomy[i] && a.parks[i][1] > 19000).sort((p, q) => ((p * 7) % 12) - ((q * 7) % 12)).slice(0, 3))
+  a.parks.forEach(([x, z, h], i) => { const free = frees.has(i), yaw = h / 1000, gate = gates.findIndex((g) => { const p = g.at(-1), u = p[0] - x / 10, v = p[1] - z / 10, along = u * Math.sin(yaw) + v * Math.cos(yaw); return Math.abs(u * Math.cos(yaw) - v * Math.sin(yaw)) < 5 && along < 6 && along > -30 }); if (free) { const q = { x: x / 10 - Math.sin(yaw) * 15.8, z: z / 10 - Math.cos(yaw) * 15.8, yaw, bridge: gate >= 0 }; bays.push(q); if (gate >= 0) docked.set(gate, { X: q.x, Z: q.z, yaw }); return } // свободные стоянки — для рейсов
+    const small = rnd() < 0.22 && gate < 0, back = small ? 13.4 : 18.8, c = LIVERY[(rnd() * LIVERY.length) | 0]
     const X = x / 10 - Math.sin(yaw) * (back - 3), Z = z / 10 - Math.cos(yaw) * (back - 3), hw = small ? 1.4 : 2; if (gate >= 0) docked.set(gate, { X, Z, yaw });
     (small ? P : J).push([mat4(X, 0.03, Z, yaw), c])
     solids.push([small ? 4 : 5.5, [[-hw, -back], [hw, -back], [hw, back], [-hw, back]].map(([u, v]) => [X + u * Math.cos(yaw) + v * Math.sin(yaw), Z - u * Math.sin(yaw) + v * Math.cos(yaw)])]) })
@@ -113,19 +118,20 @@ export function airport(scene, a) {
     parts.push(brick(x1 + 5, 6.6, zc, 13, 0.4, len * 0.86, 0xe9ebec), brick(x1 + 11.4, 6.5, zc, 0.3, 0.9, len * 0.86, 0x2f5f9e)); for (let z = z0 + len * 0.1; z < z1 - len * 0.08; z += 12) parts.push({ geo: new T.CylinderGeometry(0.55, 0.55, 6.5, 14), x: x1 + 9.5, y: 3.25, z, c: 0xd4d7d9 })
     sign(scene, ['ท่าอากาศยานเชียงใหม่', 'CHIANG MAI INTERNATIONAL AIRPORT'], x1 + 11.7, 9.2, zc, pi / 2, 46, 4.4, '#f4f6f7', '#1f4f8e', 0, true) }
   if (parts.length) { const m = new T.Mesh(merge(parts), painted('airparts', { flood: 0.3, decay: 10, roughness: 0.6 })); m.castShadow = m.receiveShadow = true; m.name = 'airparts'; scene.add(freeze(m)) }
-  // ── Рейс: садится с севера, разворачивается в конце полосы и взлетает обратно ──
-  const ship = new T.Mesh(jet(true), painted('ship', { roughness: 0.32, metalness: 0.15 })), M = run[0], N = M.p[0][1] < M.p.at(-1)[1] ? M.p[0] : M.p.at(-1), E = N === M.p[0] ? M.p.at(-1) : M.p[0], L = Math.hypot(E[0] - N[0], E[1] - N[1]), u = [(E[0] - N[0]) / L, (E[1] - N[1]) / L]; ship.castShadow = true; ship.name = 'ship'; scene.add(ship)
-  // Путь от северного порога: s — метры на юг, v — скорость. Касание на 380 м, глиссада три градуса
-  const IN = 6500, touch = 380, end = L - 60; let mode = 'in', s = -IN, v = 72, k = 0, y = 0, tilt = 0
-  const step = (dt) => {
-    if (mode === 'in') { v = 72; s += v * dt; y = Math.max(0, (touch - s) * 0.0524); tilt = y > 0 ? (y < 14 ? 0.075 : 0.035) : 0; if (y <= 0) mode = 'roll' }
-    else if (mode === 'roll') { tilt = Math.max(0, tilt - dt * 0.03); v = Math.max(s > end - 420 ? 9 : 16, v - dt * (v > 30 ? 2.2 : 1.2)); s += v * dt; if (s >= end) { mode = 'turn'; k = 0 } }
-    else if (mode === 'turn') { k += dt * 0.12; if (k >= 1) { k = 1; mode = 'hold'; v = 0 } }
-    else if (mode === 'hold') { v += dt; if (v > 9) { mode = 'go'; v = 0 } }
-    else if (mode === 'go') { v = Math.min(98, v + dt * 2.1); s -= v * dt; if (v > 74) tilt = Math.min(0.2, tilt + dt * 0.05); if (tilt > 0.13) y += v * Math.sin(tilt) * dt; if (s < -IN) { mode = 'away'; v = 0; ship.visible = false } }
-    else { v += dt; if (v > 45) { mode = 'in'; s = -IN; k = 0; y = 0; tilt = 0; ship.visible = true } }
-    const south = Math.atan2(u[0], u[1]), side = mode === 'turn' ? Math.sin(k * pi) * 9 : 0; ship.position.set(N[0] + u[0] * s + u[1] * side, y + 0.03, N[1] + u[1] * s - u[0] * side); ship.rotation.set(0, 0, 0); ship.rotation.order = 'YXZ'; ship.rotation.y = south + (mode === 'in' || mode === 'roll' ? 0 : k * pi); ship.rotation.x = -tilt
+  // ── Рейсы ── движение считает src/flights.js, здесь только корпуса и огни
+  const [A, B] = [run[0].p[0], run[0].p.at(-1)], [south, north] = A[1] > B[1] ? [A, B] : [B, A], fly = flights({ south, north, taxi: taxi.map((t) => t.p), stands: bays }), MAX = 12
+  const hull = (geo) => { const m = new T.InstancedMesh(geo, skin, MAX); m.count = 0; m.castShadow = true; m.frustumCulled = false; m.name = 'ship'; m.setColorAt(0, new T.Color()); scene.add(m); return m }, ships = { jet: hull(jet(true)), prop: hull(prop(true)) }, M = new T.Matrix4(), Q = new T.Quaternion(), E = new T.Euler(0, 0, 0, 'YXZ'), V = new T.Vector3(), W = new T.Vector3(), ONE = new T.Vector3(1, 1, 1), tint = new T.Color()
+  // Огни: красный слева, зелёный справа, белый на хвосте, вспышки на концах крыльев, маяк снизу, посадочные фары
+  const lamps = new T.InstancedMesh(new T.SphereGeometry(0.5, 6, 4), patch(new T.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false, blending: T.AdditiveBlending }), 'airlamp', { fragment: { color_fragment: '#include <color_fragment>\n diffuseColor.rgb*=.12+.88*night;' } }), MAX * 9); lamps.count = 0; lamps.frustumCulled = false; lamps.name = 'airlamp'; lamps.setColorAt(0, tint); scene.add(lamps)
+  const RED = glow(0xff2018, 3), GREEN = glow(0x20ff60, 3), PALE = glow(0xffffff, 4), BEAM = glow(0xfff4dc, 6), LAMP = { jet: [[17.5, 4.2, -4.8, RED], [-17.5, 4.2, -4.8, GREEN], [0, 5, -18.9, PALE], [17.5, 4.5, -5.6, PALE, 1], [-17.5, 4.5, -5.6, PALE, 1], [0, 1.5, 0, RED, 2], [1.7, 2.3, 4.8, BEAM, 3], [-1.7, 2.3, 4.8, BEAM, 3], [0, 1.9, 13.4, BEAM, 4]], prop: [[13.4, 4.6, 0.6, RED], [-13.4, 4.6, 0.6, GREEN], [0, 3.4, -13.7, PALE], [13.4, 4.8, 0, PALE, 1], [-13.4, 4.8, 0, PALE, 1], [0, 1.2, 0, RED, 2], [1, 1.9, 9, BEAM, 3], [-1, 1.9, 9, BEAM, 3], [0, 1.5, 10.2, BEAM, 4]] }
+  const draw = (eye) => {
+    let nl = 0; const n = { jet: 0, prop: 0 }, c = fly.clock
+    for (const o of fly.list) {
+      if (n[o.kind] >= MAX) continue; const m = ships[o.kind], i = n[o.kind]++; E.set(-o.tilt, o.yaw, 0); Q.setFromEuler(E); V.set(o.x, o.y + 0.03, o.z); M.compose(V, Q, ONE); m.setMatrixAt(i, M); m.setColorAt(i, tint.set(LIVERY[o.paint % LIVERY.length])); if (o.mode === 'hold' && o.power < 0.1) continue
+      for (const [x, y, z, col, f] of LAMP[o.kind]) { if ((f === 1 && (c + o.id * 0.37) % 1.2 > 0.07) || (f === 2 && (c + o.id * 0.53) % 1.1 > 0.16) || (f === 3 && !['in', 'roll', 'go'].includes(o.mode)) || (f === 4 && o.mode !== 'turn')) continue; W.set(x, y, z).applyMatrix4(M); const k = eye ? Math.min(9, Math.max(0.5, W.distanceTo(eye) / (f === 3 ? 260 : 420))) : 1; const e = lamps.instanceMatrix.array, j = nl * 16; e.fill(0, j, j + 16); e[j] = e[j + 5] = e[j + 10] = k; e[j + 12] = W.x; e[j + 13] = W.y; e[j + 14] = W.z; e[j + 15] = 1; lamps.setColorAt(nl++, col) }
+    }
+    for (const k of ['jet', 'prop']) { ships[k].count = n[k]; ships[k].instanceMatrix.needsUpdate = true; ships[k].instanceColor.needsUpdate = true } lamps.count = nl; lamps.instanceMatrix.needsUpdate = true; lamps.instanceColor.needsUpdate = true
   }
-  for (let i = 0; i < 600; i++) step(0.1)
-  return { update(dt) { step(dt) }, planes: J.length + P.length, solids, gates, ship, state: () => ({ mode, s, v, y }), skip: (t) => { for (; t > 0; t -= 0.1) step(0.1) } }
+  for (let i = 0; i < 2600; i++) fly.step(0.1); draw()
+  return { update(dt, hour, eye) { fly.setHour(hour); fly.step(dt); draw(eye) }, planes: J.length + P.length, solids, gates, bays, flights: fly, near: (p, r) => fly.list.some((o) => o.y < 60 && Math.hypot(o.x - p.x, o.z - p.z) < r), state: fly.state, skip: (t) => { for (; t > 0; t -= 0.1) fly.step(0.1) } }
 }

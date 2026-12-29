@@ -3,6 +3,24 @@ import * as T from 'three'
 import { Buf, quad, patch, area, inside, merge, brick, lathe, lod, mat4, dice, painted, freeze } from './util.js'
 import { pairs } from './city.js'
 import { stock } from './life.js'
+// Самый большой прямоугольник внутри контура: стороны параллельны одной из его кромок. Поле на карте часто косое, и описанный прямоугольник вылезает за траву
+function within(r, ratio = 2) {
+  const dirs = []; let best = null; for (let i = 0; i < r.length; i++) { const [a, b] = [r[i], r[(i + 1) % r.length]], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > 4) dirs.push([l, [(b[0] - a[0]) / l, (b[1] - a[1]) / l]]) } dirs.sort((a, b) => b[0] - a[0])
+  for (const [, u] of dirs.slice(0, 5)) {
+    const st = r.map((p) => [p[0] * u[0] + p[1] * u[1], p[1] * u[0] - p[0] * u[1]]), s0 = Math.min(...st.map((p) => p[0])), t0 = Math.min(...st.map((p) => p[1])), N = 36, ds = (Math.max(...st.map((p) => p[0])) - s0) / N, dt = (Math.max(...st.map((p) => p[1])) - t0) / N, ok = (i, j) => inside(s0 + (i + 0.5) * ds, t0 + (j + 0.5) * dt, st), h = Array(N).fill(0)
+    for (let j = 0; j < N; j++) { for (let i = 0; i < N; i++) h[i] = ok(i, j) ? h[i] + 1 : 0; for (let i = 0; i < N; i++) { let m = 1e9; for (let e = i; e < N && h[e]; e++) { m = Math.min(m, h[e]); let A = (e - i + 1) * ds, B = m * dt; const A1 = Math.min(A, B * ratio), B1 = Math.min(B, A * ratio); if (!best || A1 * B1 > best.S) { const s = s0 + ((i + e + 1) / 2) * ds, t = t0 + (j + 1 - m / 2) * dt; best = { S: A1 * B1, c: [s * u[0] - t * u[1], s * u[1] + t * u[0]], u, L: A1 / 2 - ds, W: B1 / 2 - dt } } } } }
+  }
+  return best && best.W > best.L ? { ...best, L: best.W, W: best.L, u: [-best.u[1], best.u[0]] } : best
+}
+// Площадки внутри контура: середина, направление, половины длины и ширины
+export function courts(r, v) {
+  const [cl, cw] = v === 1 ? [23.77, 10.97] : v === 2 ? [28, 15] : v === 3 ? [18, 9] : v === 6 ? [13.4, 6.1] : [0, 0], f = frame(r), out = [], one = () => { const q = within(r); return q && q.L > 2 && q.W > 1.2 ? [q] : [] }
+  if (v === 4 || v === 5 || Math.abs(area(r)) < cl * cw * 0.55) return one()
+  // Контур часто обнимает несколько кортов сразу: делим по настоящему размеру площадки
+  const fit = (L, W) => [Math.max(1, Math.round(L / (cl * 1.5))), Math.max(1, Math.round(W / (cw * 1.55)))], a = fit(f.L * 2, f.W * 2), b = fit(f.W * 2, f.L * 2), wide = f.W * 2 > cl && b[0] * b[1] > a[0] * a[1], [n, m] = wide ? [b[1], b[0]] : a, stepS = (f.L * 2) / n, stepT = (f.W * 2) / m, hl = Math.min(cl / 2, (wide ? stepT : stepS) * 0.47), hw = Math.min(cw / 2, (wide ? stepS : stepT) * 0.47), u = wide ? [-f.u[1], f.u[0]] : f.u
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const c = f.at((i + 0.5) * stepS - f.L, (j + 0.5) * stepT - f.W); for (const k of [1, 0.92, 0.84, 0.76]) if ([[1, 1], [1, -1], [-1, -1], [-1, 1]].every(([p, q]) => inside(c[0] + u[0] * hl * k * p - u[1] * hw * k * q, c[1] + u[1] * hl * k * p + u[0] * hw * k * q, r))) { out.push({ c, u, L: hl * k, W: hw * k }); break } }
+  return out.length ? out : one()
+}
 export const LOT = { cars: 0, bikes: 1, slot: 2, pitch: 3, roof: 4, fuel: 5 }
 // Прямоугольник вдоль самой длинной стороны: центр, ось, половины длины и ширины
 function frame(r) {
@@ -51,7 +69,6 @@ export function places(scene, city, blocked, street, tex) {
     if (o.k === LOT.pitch) {
       const [tennis, basket, volley, soccer, futsal, badm] = [1, 2, 3, 4, 5, 6].map((i) => o.v === i), grass = soccer || !o.v; flat((grass ? turf : slab).at(o.r[0]), o.r, 0.02, RGB(tennis ? 0x3f7d5a : basket ? 0xa8583c : volley ? 0xd8c090 : futsal ? 0x3a74a0 : badm ? 0x3c8062 : 0xa9c47c)); if (!o.v) continue
       // Контур на карте часто обнимает несколько кортов сразу: делим по настоящему размеру площадки
-      const [cl, cw] = tennis ? [23.77, 10.97] : basket ? [28, 15] : volley ? [18, 9] : badm ? [13.4, 6.1] : [0, 0]
       const court = (at, L, W, u) => {
         const P = (s, t) => at(s, t), rect = (a, b, c, d) => { const q = [P(a, c), P(b, c), P(b, d), P(a, d)]; q.forEach((p, i) => line(p, q[(i + 1) % 4])) }, ring = (s, t, R) => { let p = P(s + R, t); for (let i = 1; i <= 20; i++) { const a = (i / 20) * Math.PI * 2, q = P(s + Math.cos(a) * R, t + Math.sin(a) * R); line(p, q); p = q } }
         rect(-L, L, -W, W); line(P(0, -W), P(0, W))
@@ -61,9 +78,7 @@ export function places(scene, city, blocked, street, tex) {
         if (basket) for (const s of [-1, 1]) { rect(s * (L - 5.8), s * L, -2.45, 2.45); hoops.push([mat4(...P(s * (L - 0.3), 0).toSpliced(1, 0, 0), turn([-u[0] * s, -u[1] * s]))]) }
         if (soccer || futsal) for (const s of [-1, 1]) { const k = Math.min(1, L / 50); rect(s * (L - 16 * k), s * L, -20 * k, 20 * k); const g = Math.max(3, Math.min(7.3, W * 0.22)); goals.push([mat4(...P(s * L, 0).toSpliced(1, 0, 0), turn([-u[0] * s, -u[1] * s]), g, g > 5 ? 2.44 : 2, 1)]) }
       }
-      if (soccer || futsal || S < cl * cw * 0.55) { court(f.at, f.L * 0.94, f.W * 0.92, f.u); continue }
-      const fit = (L, W) => [Math.max(1, Math.round(L / (cl * 1.5))), Math.max(1, Math.round(W / (cw * 1.55)))], a = fit(f.L * 2, f.W * 2), b = fit(f.W * 2, f.L * 2), wide = f.W * 2 > cl && b[0] * b[1] > a[0] * a[1], [n, m] = wide ? [b[1], b[0]] : a, stepS = (f.L * 2) / n, stepT = (f.W * 2) / m, hl = Math.min(cl / 2, (wide ? stepT : stepS) * 0.47), hw = Math.min(cw / 2, (wide ? stepS : stepT) * 0.47)
-      for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const s0 = (i + 0.5) * stepS - f.L, t0 = (j + 0.5) * stepT - f.W; if (inside(...f.at(s0, t0), o.r)) court(wide ? (s, t) => f.at(s0 - t, t0 + s) : (s, t) => f.at(s0 + s, t0 + t), hl, hw, wide ? [-f.u[1], f.u[0]] : f.u) }
+      for (const q of courts(o.r, o.v)) court((s, t) => [q.c[0] + q.u[0] * s - q.u[1] * t, q.c[1] + q.u[1] * s + q.u[0] * t], q.L, q.W, q.u)
     }
     if (o.k === LOT.roof || o.k === LOT.fuel) {
       const gas = o.k === LOT.fuel, y = o.v / 10, h = gas ? 0.75 : 0.16, top = RGB(gas ? 0xe6e6e2 : [0x8fa3ad, 0x9a9f9c, 0x7f9a8c, 0xa87f6c][(rnd() * 4) | 0]), rim = gas ? RGB(o.w || 0xd8d8d4) : top, buf = roofs.at(o.r[0]), s = area(o.r) > 0 ? 1 : -1

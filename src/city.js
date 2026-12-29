@@ -152,14 +152,18 @@ export function mountRoads(scene, res, tex) {
  if(wet>.3){float dn=distance(cameraPosition,vW);if(dn<45.){vec2 dr=drops(vW.xz,time)*rain*(.05+.16*pd)*(1.-dn/45.);normal=normalize(normal+(viewMatrix*vec4(dr.x,0.,dr.y,0.)).xyz);}}`, color_fragment: `vec2 p=vW.xz;float far=smoothstep(60.,500.,distance(cameraPosition,vW));vec3 t=texture2D(rmap,p/${key === 'asph' ? '5.' : '2.6'}).rgb;t=mix(t,vec3(dot(t,vec3(.33))),.5);
  float wear=ns(p*.6)*.5+ns(p*.09)*.5;diffuseColor.rgb=${tint};
  ${key === 'asph' ? `float hw=vR.w,u=vR.x,v=vR.y,e=vR.z-v,aa=fwidth(u)*.8+.002;float ln=0.;vec3 lc=vec3(.78);
- if(hw<50.&&vK.x>.5){float ed=min(v,e),on=smoothstep(7.,8.,ed);
+ if(hw<50.&&vK.x>.5){float eb=floor(vK.y/16.+.001),nk=vK.y-eb*16.,sa=floor(vK.z+.5),ma=floor(sa/128.),mb=floor(eb/128.),ea=(sa-ma*128.)*.5,ez=(eb-mb*128.)*.5;
+  // ea, ez — края перекрёстков с двух концов; за ними переход, стоп-линия и дальше обычная разметка
+  float la=ea+(ma>.5?5.5:0.),lb=ez+(mb>.5?5.5:0.),on=(sa<.5?1.:smoothstep(la,la+.4,v))*(eb<.5?1.:smoothstep(lb,lb+.4,e));
   #define LN(c,w) (1.-smoothstep(w,w+aa*1.5,abs(u-(c))))
-  float dash=step(fract(v/9.),.36),nl=floor(vK.y+.01),lw=2.*hw/nl,lane=(1.-smoothstep(.06,.06+aa*1.5,abs(mod(u+hw+lw*.5,lw)-lw*.5)))*step(abs(u),hw-lw*.5);
+  float dash=step(fract(v/9.),.36),nl=floor(nk+.01),lw=2.*hw/nl,lane=(1.-smoothstep(.06,.06+aa*1.5,abs(mod(u+hw+lw*.5,lw)-lw*.5)))*step(abs(u),hw-lw*.5);
   if(vK.x<1.5&&nl>1.5){float dbl=max(LN(-.13,.05),LN(.13,.05));ln=max(ln,dbl*on);lc=vec3(.86,.6,.12);if(nl>3.5){float q=lane*step(lw*.5,abs(u))*dash*on;if(q>ln){ln=q;lc=vec3(.78);}}}
   else if(nl>1.5)ln=max(ln,lane*dash*on);
-  float ds=mod(vK.z,2.)>.5?v:999.,de=vK.z>1.5?e:999.,s=min(ds,de);
-  if(s<900.){float zb=step(3.2,s)*step(s,6.)*step(.5,fract(u/1.1))*step(abs(u),hw-.4);float st=step(7.,s)*step(s,7.45)*step(abs(u),hw-.3);if(max(zb,st)>ln){ln=max(zb,st);lc=vec3(.8);}}
-  float ks=smoothstep(hw-.45,hw-.4,abs(u))*on*(1.-far*far);if(fract(vK.y)>.25&&ks>ln){ln=ks*.85;lc=mix(vec3(.75),vec3(.55,.09,.07),step(.5,fract(v/2.)));}
+  float ds=ma>.5?v-ea:-1.,de=mb>.5?e-ez:-1.;
+  if(max(ds,de)>0.){float zb=max(step(1.,ds)*step(ds,4.),step(1.,de)*step(de,4.))*step(.5,fract(u/1.1))*step(abs(u),hw-.4);
+   // Стоп-линия — только для тех, кто въезжает: движение левостороннее
+   float two=step(vK.x,1.5),st=max(step(.5,ma)*step(ma,1.5)*step(5.,ds)*step(ds,5.45)*max(1.-two,step(u,-.2)),step(.5,mb)*step(mb,1.5)*step(5.,de)*step(de,5.45)*max(1.-two,step(.2,u)))*step(abs(u),hw-.3);if(max(zb,st)>ln){ln=max(zb,st);lc=vec3(.8);}}
+  float ks=smoothstep(hw-.45,hw-.4,abs(u))*on*(1.-far*far);if(fract(nk)>.25&&ks>ln){ln=ks*.85;lc=mix(vec3(.75),vec3(.55,.09,.07),step(.5,fract(v/2.)));}
  }
  diffuseColor.rgb=mix(diffuseColor.rgb,lc*(.75+.3*wear),ln*(.55+.35*wear)*(1.-far*.4));` : ''}` },
   })
@@ -181,6 +185,5 @@ export function mountRoads(scene, res, tex) {
     }
   }
   add(res.walk, pv, -8, 'walk'); add(res.asph, as, -5, 'asph')
-  return { arms: new Map(res.arms), signal: new Set(res.signal) }
+  return { arms: new Map(res.arms), cross: { stop: new Map(res.cross.stop), poles: res.cross.poles } }
 }
-export function roads() { return { arms: new Map(), signal: new Set() } }
