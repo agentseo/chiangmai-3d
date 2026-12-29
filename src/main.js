@@ -121,7 +121,7 @@ async function start() {
   extraPolys.push(...marksSolid)
   extraPolys.push([41, obb(...TOWER, 5.6, 5.6, 0)], [20, obb(219.8, -607.7, 13, 13, 0)], [7, obb(37.1, -213.5, 12, 9, 0)])
   const { onRoad, streetAt } = buildRoadGrid(city.roads, city.names)
-  const port = airport(scene, { ...city.air, open: (x, z) => onRoad(x, z, 0.5, true) }); extraPolys.push(...port.solids)
+  const port = airport(scene, city.air); extraPolys.push(...port.solids)
   const { hit } = buildHitGrid(raw, extraPolys), turf = grass(scene, (x, z) => onRoad(x, z, 0.2))
   const moat = city.water.filter((w) => w[0] === 2 || w[0] === 3).map((w) => { const p = pairs(w[1]), xs = p.map((q) => q[0]), zs = p.map((q) => q[1]); return { p, a: Math.min(...xs), b: Math.max(...xs), c: Math.min(...zs), d: Math.max(...zs) } })
   // blocked — куда ничего не ставим (весь участок модели), wall — куда нельзя пройти
@@ -148,7 +148,7 @@ async function start() {
   // Растр карты города строим в том же roadWorker уже фоном, не задерживая body.ready
   const mapRaw = { nb: raw.nb, bCoords: raw.bCoords, bOff: raw.bOff }
   const tiersPromise = runWorker(roadWorker, {
-    task: 'map', box: city.box, greens: city.greens, yards: city.yards, water: city.water, walls: city.walls,
+    task: 'map', box: city.box, air: city.air, greens: city.greens, yards: city.yards, water: city.water, walls: city.walls,
     malls: [...city.malls, ...city.marks], temples: city.temples, chedis: city.chedis,
     nb: raw.nb, bCoords: raw.bCoords, bOff: raw.bOff, nr: raw.nr, rK: raw.rK, rLen: raw.rLen, rPts: raw.rPts,
   }).then((res) => { roadWorker.terminate(); return res.tiers })

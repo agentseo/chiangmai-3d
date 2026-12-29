@@ -32,9 +32,10 @@ export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, 
   }
   const ensureVector = () => {
     if (cells) return
-    cells = new Map(); glob = { green: new Path2D(), yard: new Path2D(), water: new Path2D(), wall: new Path2D() }
+    cells = new Map(); glob = { green: new Path2D(), yard: new Path2D(), water: new Path2D(), wall: new Path2D(), apron: new Path2D(), taxi: new Path2D(), runway: new Path2D() }
     const ring = (p, r) => { for (let i = 0; i < r.length; i += 2) i ? p.lineTo(r[i] / 10, r[i + 1] / 10) : p.moveTo(r[i] / 10, r[i + 1] / 10); p.closePath() }
     const cell = (x, z) => { const i = Math.floor(x / CELL), j = Math.floor(z / CELL), k = i + ':' + j; return cells.get(k) || cells.set(k, { x0: i * CELL, z0: j * CELL, x1: (i + 1) * CELL, z1: (j + 1) * CELL, house: new Path2D(), temple: new Path2D(), r: [new Path2D(), new Path2D(), new Path2D(), new Path2D()] }).get(k) }
+    if (city.air) { for (const a of city.air.aprons) ring(glob.apron, a); for (const k of ['taxi', 'runway']) for (const [, l] of city.air[k]) for (let i = 0; i < l.length; i += 2) i ? glob[k].lineTo(l[i] / 10, l[i + 1] / 10) : glob[k].moveTo(l[i] / 10, l[i + 1] / 10) }
     for (const g of city.greens) ring(glob.green, g[1]); for (const y of city.yards) ring(glob.yard, y); for (const w of city.water) for (let i = 1; i < w.length; i++) ring(glob.water, w[i]); for (const w of city.walls) ring(glob.wall, w[1])
     if (raw) {
       const bc = raw.bCoords, bo = raw.bOff
@@ -62,6 +63,7 @@ export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, 
   function world(c, s, ax, az, bx, bz) {
     ensureVector()
     c.fillStyle = C.land; c.fillRect(x0, z0, x1 - x0, z1 - z0); c.fillStyle = C.green; c.fill(glob.green); c.fillStyle = C.yard; c.fill(glob.yard); c.fillStyle = C.water; c.fill(glob.water, 'evenodd'); c.lineCap = c.lineJoin = 'round'
+    if (city.air) { c.fillStyle = '#6d655a'; c.fill(glob.apron); c.strokeStyle = '#5f584f'; c.lineWidth = 23; c.stroke(glob.taxi); c.strokeStyle = '#8d867a'; c.lineWidth = 45; c.stroke(glob.runway) }
     const vis = []; for (const q of cells.values()) if (q.x0 < bx + 120 && q.x1 > ax - 120 && q.z0 < bz + 120 && q.z1 > az - 120) vis.push(q)
     const W = [1.6, 3.4, 5.4, 11], M = [0, 0.5, 0.9, 1.8]
     for (let g = 0; g < 4; g++) { if (!g && s < 1) continue; c.strokeStyle = g === 3 ? C.big : C.road; c.globalAlpha = g === 0 ? 0.55 : g === 1 ? 0.6 : 0.9; c.lineWidth = Math.max(W[g], M[g] / s); for (const q of vis) c.stroke(q.r[g]) }

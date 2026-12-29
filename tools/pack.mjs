@@ -293,6 +293,8 @@ for (const r of canopy.r) {
     if (x < BOX.x0 || x > BOX.x1 || z < BOX.z0 || z > BOX.z1) continue
     for (let a = -q; a <= q; a++) for (let b = -q; b <= q; b++) if (a * a + b * b <= q * q && i + b >= 0 && i + b < w && j + a >= 0 && j + a < h) taken[(j + a) * w + i + b] = 1
     if (!free(x, z) || !free(dm(x) / 10, dm(z) / 10)) continue
+    // Низкое дерево рисуется кустом: крона у самой земли, над дорогой ей не нависнуть
+    if (dm(v) < 34 && nearRoad(x, z)[0] < 1.5) continue
     trees.push(dm(x), dm(z), dm(v))
   }
 }
@@ -363,7 +365,11 @@ const bare = [...pools, ...lots.filter((l) => l[0] >= 3).map((l) => { const r = 
 { const big = new Map(); for (const b of out) if (b.A > 700 || (b.fl >= 4 && b.A > 250)) for (const [x, z] of b.r.concat([[b.cx, b.cz]])) { const k = Math.floor(x / 45) + ':' + Math.floor(z / 45); (big.get(k) || big.set(k, []).get(k)).push([x, z]) }
   const nearBig = (x, z) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const p of big.get(Math.floor(x / 45) + i + ':' + (Math.floor(z / 45) + j)) || []) if (Math.hypot(p[0] - x, p[1] - z) < 45) return true; return false }
   const wild = land.filter((l) => ['golf_course', 'pitch', 'stadium', 'track', 'farmland', 'orchard', 'cemetery', 'playground'].includes(l.class)).flatMap((l) => wkt(l.g).polys.map((p) => bbox(p[0]))), dir = (x, z) => { const q = nearRoad(x, z); return q[0] < 35 && q[1] !== undefined ? { a: Math.atan2(q[2] - z, q[1] - x) + Math.PI / 2 } : null }, quadR = ([x, z, w, d, a]) => { const c = Math.cos(a / 1000), s = Math.sin(a / 1000); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [(x + (i * w * c - j * d * s) / 2) / 10, (z + (i * w * s + j * d * c) / 2) / 10]) }
-  const E = emptyLand({ BOX, hash, inside, trees, colorAt, big: (x, z) => (nearBig(x, z) ? dir(x, z) : null),
+  const busy = [...pools, ...lots.map((l) => pts(l[1]))].map((r) => bbox(r)), inB2 = (x, z) => busy.some((b) => inB(b, x, z) && inside(x, z, b.r))
+  const E = emptyLand({ BOX, hash, inside, trees, colorAt,
+    clear: (x, z) => free(x, z) && nearRoad(x, z)[0] > 0.3 && !pools.some((p) => Math.hypot(p[0][0] - x, p[0][1] - z) < 60 && inside(x, z, p)),
+    room: (x, z, h) => { const r = 0.4 + h * 0.3; for (const [u, v] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (!free(x + u, z + v)) return false; return nearRoad(x, z)[0] > 0.4 + h * 0.5 && !inB2(x, z) },
+    big: (x, z) => (nearBig(x, z) ? dir(x, z) : null),
     solids: [...out.map((b) => [b.r, 2]), ...temples.map((t) => [quadR(t), 4]), ...chedis.map((c) => [quadR([c[0], c[1], c[2], c[2], c[4]]), 3]), ...water.map((w) => [pts(w[1]), 1]), ...lots.map((l) => [pts(l[1]), 1]), ...[...marks, ...malls].map((m) => [pts(m[2]), 3]), ...[...yards, ...plazas].map((y) => [y.r, 0])],
     lines: [...roads.map((r) => [pts(r[4]), r[1] / 20 + 1.5]), ...walls.map((w) => [pts(w[1]), 4]), ...fences.map((f) => [pts(f[1]), 0.8])],
     skip: (x, z) => air.on(x, z) || airside(x, z) || SITES.some((s) => inside(x, z, s.r)) || wild.some((b) => inB(b, x, z) && inside(x, z, b.r)) })
@@ -372,6 +378,11 @@ const bare = [...pools, ...lots.filter((l) => l[0] >= 3).map((l) => { const r = 
   const head = Buffer.alloc(16); [E.W, E.H, Math.round(BOX.x0 * 10), Math.round(BOX.z0 * 10)].forEach((v, i) => head.writeInt32LE(v, i * 4)); fs.writeFileSync('web/land.bin', zlib.gzipSync(Buffer.concat([head, Buffer.from(E.grid)]), { level: 9 }))
   console.log('пустыри: занято, трава, земля, твёрдое, га', E.ha.join(' '), '| стоянок', E.lots.length, '| кустов', E.bushes.length / 3, '| самолётов принято за дома', parked, '| land.bin КБ', Math.round(fs.statSync('web/land.bin').size / 1024)) }
 for (const q of MARKS) if (!q[3]) console.log('нет дома для модели', q[0], q[1], q[2])
+// Забор аэродрома: звенья по 3 м, где они не ложатся на дорогу, тропу, дом или воду
+air.fence = []; { const S = 20, g = new Map(); for (const [, w, kind, , p] of roads) if (kind === 0 || kind === 1) for (let i = 0; i + 3 < p.length; i += 2) { const s = [[p[i] / 10, p[i + 1] / 10], [p[i + 2] / 10, p[i + 3] / 10], w / 20 + 0.5]; for (let a = Math.floor((Math.min(s[0][0], s[1][0]) - 8) / S); a <= Math.floor((Math.max(s[0][0], s[1][0]) + 8) / S); a++) for (let b = Math.floor((Math.min(s[0][1], s[1][1]) - 8) / S); b <= Math.floor((Math.max(s[0][1], s[1][1]) + 8) / S); b++) { const k = a + ':' + b; (g.get(k) || g.set(k, []).get(k)).push(s) } }
+  const bad = (x, z) => x < BOX.x0 || x > BOX.x1 || z < BOX.z0 || z > BOX.z1 || solid(x, z, 0) || wet(x, z) || (g.get(Math.floor(x / S) + ':' + Math.floor(z / S)) || []).some((s) => toSeg(x, z, s[0], s[1]) < s[2]), ring = pts(air.ring); let left = 0, skipped = 0
+  for (let i = 1; i < ring.length; i++) { const [p, q] = [ring[i - 1], ring[i]], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, u = [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; let s = left; for (; s < l; s += 3) { const x = p[0] + u[0] * s, z = p[1] + u[1] * s; let ok = true; for (let t = 0; t <= 3 && ok; t += 0.25) ok = !bad(x + u[0] * t, z + u[1] * t); ok ? air.fence.push(dm(x), dm(z), Math.round(Math.atan2(u[0], u[1]) * 1000)) : skipped++ } left = s - l }
+  console.log('забор аэродрома: звеньев', air.fence.length / 3, 'пропущено у дорог и домов', skipped) }
 const { on: _on, ...airOut } = air, city = { air: airOut, lots, malls, marks, box: [BOX.x0, BOX.z0, BOX.x1, BOX.z1].map(Math.round), buildings, temples, chedis, roads, names, water, greens, trees, walls, fences, sights, furn, signs, places, dem, yards: [...yards, ...plazas].map((y) => clean(y.r, 0.3).flatMap((q) => [dm(q[0]), dm(q[1])])) }
 const z = zlib.gzipSync(JSON.stringify(city), { level: 9 }); fs.writeFileSync('web/city.bin', z)
 console.log('bake:', await bakeAll(city))

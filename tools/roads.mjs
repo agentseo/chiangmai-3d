@@ -4,7 +4,7 @@ export const W = { trunk: 15, primary: 13, secondary: 11, tertiary: 8, residenti
 const LANE = [3.5, 3.3, 3.2, 3.1, 2.7, 2.7], CLASS = Object.keys(W)
 // Вид куска: земля, низкий мост надо рвом или каналом, мост через Пинг, эстакада, пешеходный переход, тоннель под перекрёстком
 export const KIND = { ground: 0, low: 1, river: 2, high: 3, foot: 4, tunnel: 5 }
-const UP = 6.2, FOOT = 5.6, DOWN = -5.6, RAMP = 125, STAIR = 11, CAMBER = 1.3
+const UP = 6.2, FOOT = 5.6, DOWN = -5.6, RAMP = 125, STAIR = 11, CAMBER = 1.3, BANK = 1.5
 const dm = (v) => Math.round(v * 10), key = (p) => dm(p[0]) + ',' + dm(p[1]), hyp = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
 const lens = (p) => { const l = [0]; for (let i = 1; i < p.length; i++) l.push(l[i - 1] + hyp(p[i], p[i - 1])); return l }
 const cut = (p, l, a, b) => {
@@ -21,9 +21,11 @@ export function network({ X, Z, BOX, segments, sources, water, OSM, oneway, stre
   const line = (g) => [...g.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [X(+m[1]), Z(+m[2])]), names = [], nameId = new Map(), pieces = []
   const tags = new Map(); for (const e of OSM) if (e.type === 'way' && e.tags.highway) tags.set(e.id, e.tags)
   const src = new Map(sources.map((s) => [s.id, JSON.parse(s.s).filter((q) => !q.property && /^w\d/.test(q.record_id)).map((q) => ({ t: tags.get(parseInt(q.record_id.slice(1))) || {}, a: q.between?.[0] ?? 0, b: q.between?.[1] ?? 1 }))]))
+  let jets = 0
   // ── 1. Режем на куски с одинаковыми свойствами ──
   for (const s of segments) {
     const k = CLASS.indexOf(s.class); if (s.subtype !== 'road' || k < 0) continue
+    if ((src.get(s.id) || []).some((q) => q.t.aeroway === 'jet_bridge')) { jets++; continue } // телетрап строит src/airport.js, второй мостик поверх него не нужен
     const p = line(s.g); if (p.length < 2) continue; const l = lens(p), L = l.at(-1), one = oneway.get(s.id) || 0
     const fl = ((typeof s.flags === 'string' ? JSON.parse(s.flags) : s.flags) || []).map((f) => ({ f: /is_bridge/.test(f.values) ? 'B' : /is_tunnel/.test(f.values) ? 'T' : '', a: f.between?.[0] ?? 0, b: f.between?.[1] ?? 1 })).filter((f) => f.f), sr = src.get(s.id) || []
     const cuts = [...new Set([0, 1, ...fl.flatMap((f) => [f.a, f.b]), ...(k <= 5 ? sr.flatMap((f) => [f.a, f.b]) : [])])].sort((a, b) => a - b).filter((v, i, a) => !i || (v - a[i - 1]) * L > 0.3 || v === 1), runs = []
@@ -37,6 +39,7 @@ export function network({ X, Z, BOX, segments, sources, water, OSM, oneway, stre
     let id = -1; if (s.nm) { if (!nameId.has(s.nm)) nameId.set(s.nm, names.push(street(s.nm)) - 1); id = nameId.get(s.nm) }
     for (const r of runs) { const q = cut(p, l, r.from * L, r.to * L); pieces.push({ k, w: r.w, n: r.n, f: r.f, id, one, p: q, b: bounds(q), len: (r.to - r.from) * L, sub: s.subclass, kind: 0, drive: k <= 6 || k === 13 }) }
   }
+  console.log('телетрапов среди пешеходных путей:', jets)
   // ── 2. Что это за мост или тоннель ──
   const drive = pieces.filter((q) => q.drive), flat = drive.filter((q) => !q.f), wet = water.filter((w) => /POLYGON/.test(w.g) && w.class !== 'swimming_pool').map((w) => { const p = line(w.g); return { p, b: bounds(p), c: w.class } }), over = (q) => wet.find((w) => meets(q, w))?.c
   const gone = new Set(), decks = []
@@ -89,11 +92,18 @@ export function network({ X, Z, BOX, segments, sources, water, OSM, oneway, stre
     if (!best) { stuck++; console.log('лестнице нет места', h.map(Math.round), 'до дороги', nearest(h)[0].toFixed(1), 'дом у площадки', solid(h[0], h[1], 0), 'занято', taken.length); if (!taken.length) { q.p = [h, [h[0] + dx * s * STAIR, h[1] + dz * s * STAIR]] } else { list.splice(list.indexOf(q), 1); paths.splice(paths.indexOf(q), 1); continue } } else { taken.push(best[0]); q.p = [h, [h[0] + best[0][0] * best[1], h[1] + best[0][1] * best[1]]]; turned++ }
     q.b = bounds(q.p); q.len = hyp(...q.p)
   }
-  ramp(ground, of(KIND.high, true), UP, RAMP); ramp(ground, of(KIND.tunnel, true), DOWN, RAMP); ramp(paths, of(KIND.foot, false), FOOT, STAIR, true)
+  // Мост через реку, который кончается прямо на перекрёстке: перекрёсток стоит на невысокой насыпи, а поднимается сам мост. Иначе весь перекрёсток с соседними улицами висел бы на высоте эстакады
+  const high = of(KIND.high, true), arms0 = new Map(), climb = new Map(); for (const q of ground) if (q.k <= 5) q.p.forEach((p, i) => arms0.set(key(p), (arms0.get(key(p)) || 0) + (i && i < q.p.length - 1 ? 2 : 1)))
+  { const near = new Set(high.filter((q) => over(q) === 'river')); for (let go = true; go; ) { go = false; for (const q of high) if (!near.has(q) && [...near].some((r) => ends(r).some((e) => ends(q).includes(e)))) (near.add(q), (go = true)) }
+    const open = [...near].flatMap(ends).filter((e) => arms0.get(e) >= 2).map((e) => [0, e]); for (const [, e] of open) climb.set(e, 0)
+    while (open.length) { const [d, e] = open.shift(); for (const q of near) { const [a, b] = ends(q), o = a === e ? b : b === e ? a : null; if (o && d + q.len < (climb.get(o) ?? 1e9)) (climb.set(o, d + q.len), open.push([d + q.len, o])) } } }
+  const low = new Set([...climb].filter(([, d]) => !d).map(([e]) => e)), tips = (l, f) => l.flatMap((q) => [q.p[0], q.p.at(-1)]).filter((p) => f(low.has(key(p)))).map((p) => ({ p: [p, p] })); if (low.size) console.log('мостов через реку, которые кончаются на перекрёстке:', [...low].join(' | '))
+  const lift = (q) => { const [a, b] = ends(q).map((e) => climb.get(e) ?? 1e9); if (Math.min(a, b) > 90) return q.p.map(() => UP); const [P] = dense(q.p, q.p.map(() => 0), 8), l = lens(P), L = l.at(-1); q.p = P; return l.map((s) => Math.min(UP, BANK + 0.085 * Math.min(a + s, b + L - s))) }
+  ramp(ground, tips(high, (v) => v), BANK, 40); ramp(ground, tips(high, (v) => !v), UP, RAMP); ramp(ground, of(KIND.tunnel, true), DOWN, RAMP); ramp(paths, of(KIND.foot, false), FOOT, STAIR, true)
   // Перила нужны только на самой лестнице: ровный хвост тропы отрезаем, а если он лежит на проезжей части — выбрасываем
   for (const q of paths.slice()) { if (!q.ramp) continue; const parts = []; let cur = null; for (let i = 1; i < q.p.length; i++) { const up = q.y[i] > 0.04 || q.y[i - 1] > 0.04; if (!cur || cur.up !== up) parts.push((cur = { up, p: [q.p[i - 1]], y: [q.y[i - 1]] })); cur.p.push(q.p[i]); cur.y.push(q.y[i]) } if (parts.length < 2) continue
     list.splice(list.indexOf(q), 1); for (const r of parts) { if (!r.up && q.k === 10 && r.p.some((p) => onLane(p, 0, lane))) continue; list.push({ ...q, p: r.p, y: r.up ? r.y : undefined, ramp: r.up, b: bounds(r.p), len: lens(r.p).at(-1) }) } }
-  for (const q of list) if (q.kind === KIND.high) q.y = q.p.map(() => UP); else if (q.kind === KIND.foot) q.y = q.p.map(() => FOOT); else if (q.kind === KIND.tunnel) q.y = q.p.map(() => DOWN)
+  for (const q of list) if (q.kind === KIND.high) q.y = lift(q); else if (q.kind === KIND.foot) q.y = q.p.map(() => FOOT); else if (q.kind === KIND.tunnel) q.y = q.p.map(() => DOWN)
   else if (q.kind === KIND.river) { const [P] = dense(q.p, q.p.map(() => 0), 8), l = lens(P); q.p = P; q.y = l.map((s) => { const t = s / l.at(-1); return CAMBER * smooth(Math.min(t, 1 - t) * 3.2) }) }
   // ── 4. Обрезаем по краю района ──
   const E = 20, ok = ([x, z]) => x > BOX.x0 - E && x < BOX.x1 + E && z > BOX.z0 - E && z < BOX.z1 + E, roads = [], put = (q, P, Y) => { if (P.length > 1) roads.push([q.k, dm(q.w), q.kind, q.id, P.flatMap((p) => [dm(p[0]), dm(p[1])]), q.one, q.n, Y.some((v) => Math.abs(v) > 0.04) ? Y.map(dm) : 0]) }

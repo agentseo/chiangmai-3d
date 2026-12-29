@@ -619,7 +619,7 @@ function buildRoads(msg) {
 
 // ── Фоновый рендер растра карты города на OffscreenCanvas (0 мс блокировки главного потока) ──
 async function buildMapTiers(msg) {
-  const { box, greens, yards, water, walls, malls, temples, chedis, nb, bCoords, bOff, nr, rK, rLen, rPts } = msg
+  const { box, air, greens, yards, water, walls, malls, temples, chedis, nb, bCoords, bOff, nr, rK, rLen, rPts } = msg
   const [x0, z0, x1, z1] = box, S = 0.75, W = Math.round((x1 - x0) * S), H = Math.round((z1 - z0) * S)
   const cv = new OffscreenCanvas(W, H), c = cv.getContext('2d')
   c.fillStyle = '#2a211b'; c.fillRect(0, 0, W, H)
@@ -629,6 +629,7 @@ async function buildMapTiers(msg) {
   c.fillStyle = '#4b3a28'; c.beginPath(); for (const y of yards) ring(y); c.fill()
   c.fillStyle = '#3f8696'; c.beginPath(); for (const w of water) for (let i = 1; i < w.length; i++) ring(w[i]); c.fill('evenodd')
   c.lineCap = c.lineJoin = 'round'
+  if (air) { c.fillStyle = '#6d655a'; c.beginPath(); for (const a of air.aprons) ring(a); c.fill(); for (const [l, col] of [[air.taxi, '#5f584f'], [air.runway, '#8d867a']]) { c.strokeStyle = col; for (const [w, p] of l) { c.lineWidth = w / 10; c.beginPath(); for (let i = 0; i < p.length; i += 2) i ? c.lineTo(p[i] / 10, p[i + 1] / 10) : c.moveTo(p[i] / 10, p[i + 1] / 10); c.stroke() } } }
   const Wd = [1.6, 3.4, 5.4, 11], M = [0, 0.5, 0.9, 1.8], Al = [0.55, 0.6, 0.9, 0.9]
   for (let g = 1; g < 4; g++) {
     c.strokeStyle = g === 3 ? '#e2c594' : '#a58c6c'; c.globalAlpha = Al[g]; c.lineWidth = Math.max(Wd[g], M[g] / S)
