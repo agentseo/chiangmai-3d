@@ -587,7 +587,8 @@ function buildRoads(msg) {
     }
     const layer = asph, buf = layer.at(p[0][0], p[0][1]), y = big(k) ? 0.05 : 0.055, crown = big(k) ? CROWN : 0
     let run = [p[0]], ryA = [end(0)], start = 0; const dmKey = (i) => rPts[ro + i * 2] + ',' + rPts[ro + i * 2 + 1]
-    const cut = (i) => { const q = rPts[ro + i * 2] + ',' + rPts[ro + i * 2 + 1]; return big(k) ? (arms.get(q) || 0) > 2 && mainAt.has(q) : false }
+    const lit = (i, j) => j >= 0 && j < l && !!cross.stop.get(dmKey(i) + '|' + dmKey(j))?.sig // у светофора разметка есть и на малой улице
+    const cut = (i) => { const q = rPts[ro + i * 2] + ',' + rPts[ro + i * 2 + 1]; return (big(k) && (arms.get(q) || 0) > 2 && mainAt.has(q)) || lit(i, i - 1) || lit(i, i + 1) }
     const node = (i) => cut(i) || (arms.get(rPts[ro + i * 2] + ',' + rPts[ro + i * 2 + 1]) || 0) < 2
     let from = node(0)
     for (let i = 1; i < l; i++) {
@@ -596,8 +597,8 @@ function buildRoads(msg) {
       if (last || cut(i)) {
         const to = node(i)
         // Край перекрёстка в полуметрах и что на нём нарисовано: 1 — переход и стоп-линия, 2 — только переход
-        const side = (on, a, b) => { const q = on && big(k) ? cross.stop.get(dmKey(a) + '|' + dmKey(b)) : null; return q ? Math.max(1, Math.min(120, Math.round(q.edge * 2))) + 128 * (q.sig ? (q.line ? 1 : 2) : 0) : 0 }
-        ribbon(buf, run, hw, y, big(k) ? (one ? 2 : 1) : 0, (n || 1) + (k <= 2 ? 0.5 : 0) + 16 * side(to, i, i - 1), side(from, start, start + 1), ryA, from ? 0 : 9, to ? 0 : 9, crown)
+        const side = (on, a, b) => { const q = on ? cross.stop.get(dmKey(a) + '|' + dmKey(b)) : null; return q && (big(k) || q.sig) ? Math.max(1, Math.min(120, Math.round(q.edge * 2))) + 128 * (q.sig ? (q.line ? 1 : 2) : 0) : 0 }
+        ribbon(buf, run, hw, y, big(k) ? (one ? 2 : 1) : (from && lit(start, start + 1)) || (to && lit(i, i - 1)) ? (one ? 2 : 1) : 0, (big(k) ? n || 1 : 1) + (k <= 2 ? 0.5 : 0) + 16 * side(to, i, i - 1), side(from, start, start + 1), ryA, from ? 0 : 9, to ? 0 : 9, crown)
         layer.addDisc(run[0][0], run[0][1], hw, y + ryA[0], hw, 0, crown)
         layer.addDisc(run[run.length - 1][0], run[run.length - 1][1], hw, y + ryA[ryA.length - 1], hw, 0, crown)
         run = [p[i]]; ryA = [Y ? Y[i] : 0]; from = to; start = i

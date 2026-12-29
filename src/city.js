@@ -163,7 +163,7 @@ export function mountRoads(scene, res, tex) {
   if(max(ds,de)>0.){float zb=max(step(1.,ds)*step(ds,4.),step(1.,de)*step(de,4.))*step(.5,fract(u/1.1))*step(abs(u),hw-.4);
    // Стоп-линия — только для тех, кто въезжает: движение левостороннее
    float two=step(vK.x,1.5),st=max(step(.5,ma)*step(ma,1.5)*step(5.,ds)*step(ds,5.45)*max(1.-two,step(u,-.2)),step(.5,mb)*step(mb,1.5)*step(5.,de)*step(de,5.45)*max(1.-two,step(.2,u)))*step(abs(u),hw-.3);if(max(zb,st)>ln){ln=max(zb,st);lc=vec3(.8);}}
-  float ks=smoothstep(hw-.45,hw-.4,abs(u))*on*(1.-far*far);if(fract(nk)>.25&&ks>ln){ln=ks*.85;lc=mix(vec3(.75),vec3(.55,.09,.07),step(.5,fract(v/2.)));}
+  float ks=smoothstep(hw-.45,hw-.4,abs(u))*on*(1.-far*far);if(abs(fract(nk)-.5)<.25&&ks>ln){ln=ks*.85;lc=mix(vec3(.75),vec3(.55,.09,.07),step(.5,fract(v/2.)));}
  }
  diffuseColor.rgb=mix(diffuseColor.rgb,lc*(.75+.3*wear),ln*(.55+.35*wear)*(1.-far*.4));` : ''}` },
   })

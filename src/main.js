@@ -331,7 +331,7 @@ async function start() {
   let last = performance.now(), T0 = last, tick = 0, place = '', mpx = 1e9, mpz = 0, myaw = 0
   const loop = (now) => {
     requestAnimationFrame(loop); const dt = Math.min(0.1, (now - last) / 1000); last = now
-    if (document.hidden) return; if (plan.open) { slow = 0; return }
+    if (document.hidden) return; if (plan.open) { slow = 0; roar.update([], cam, 0.05, false); return }
     ctl.move(dt); frame(dt, (now - T0) / 1000); labels()
     if (dt < 0.032) warmer.stepIdle()
     const movedMini = Math.abs(cam.position.x - mpx) > 0.4 || Math.abs(cam.position.z - mpz) > 0.4 || Math.abs(ctl.yaw - myaw) > 0.01

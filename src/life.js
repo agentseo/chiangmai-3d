@@ -138,6 +138,8 @@ export function traffic(scene, city, info, count = 3200) {
     for (let i = 0; i < w.length; i++) if (w[i] >= v) return plan.o[i]
     return plan.o[plan.o.length - 1]
   }
+  // В какой ряд следующей улицы она попадёт
+  const goal = (c) => { const l = lanes(c.next); return l[c.turn < 0 ? 0 : c.turn > 0 ? l.length - 1 : Math.min(c.lane, l.length - 1)] }
   // Куда свернёт машина, решаем заранее: она успевает занять нужный ряд
   const plan = (c) => { const E = c.E, n = nextEdge(E); c.next = n; c.turn = 0; if (!n) return; const d = n.inX * E.outX + n.inZ * E.outZ, w = E.outX * n.inZ - E.outZ * n.inX; if (d < 0.8) c.turn = w < 0 ? -1 : 1; if (n.e !== E.s) { const m = lanes(E).length; if (c.turn < 0) c.lane = 0; else if (c.turn > 0) c.lane = m - 1 } }
   const step = (dt, t) => {
@@ -160,7 +162,7 @@ export function traffic(scene, city, info, count = 3200) {
           if (Math.abs(o.side - c.side) * hw < (isSc || o.k === 'scooter' ? 0.9 : 1.9)) { gap = o.s - c.s - (o.len + c.len) * 0.5 - 1; break }
         }
         // Первый в ряду смотрит, есть ли место за перекрёстком
-        if (gap > 1e8 && c.next && elen - c.s < 40 && c.idle < 8) { const o = c.next.cars[c.next.cars.length - 1]; if (o && o !== c && Math.abs(o.side - c.side) * hw < 1.9) gap = elen - c.s + o.s - (o.len + c.len) * 0.5 - 1 }
+        if (gap > 1e8 && c.next && elen - c.s < 40 && c.idle < 8) { const o = c.next.cars[c.next.cars.length - 1]; if (o && o !== c && Math.abs(o.side - goal(c)) * c.next.hw < 1.9) gap = elen - c.s + o.s - (o.len + c.len) * 0.5 - 1 }
         const line = elen - E.halt - c.len * 0.5; if (stop && c.s < line + 1.5) gap = Math.min(gap, Math.max(0, line - c.s))
         if (!c.next && elen - c.s < 60) plan(c)
         let want = c.vmax * slowK
@@ -200,7 +202,7 @@ export function traffic(scene, city, info, count = 3200) {
     const o = c.side * E.hw; let x = ax + dx * l * t + dz * o, z = az + dz * l * t - dx * o, yaw = Math.atan2(dx, dz), quick = 7
     // Внутри перекрёстка едем по дуге, а не по ломаной осей
     const n = c.next, leave = n && !dead(E) && n.e !== E.s && c.s > E.len - E.out, enter = !leave && c.from && c.s < E.in
-    if (leave || enter) { const F = leave ? E : c.from, G = leave ? n : E, span = F.out + G.in; if (span > 1) { const r = arc(F, G, leave ? c.side : c.fromSide, leave ? lanes(G)[c.turn < 0 ? 0 : c.turn > 0 ? lanes(G).length - 1 : Math.min(c.lane, lanes(G).length - 1)] : c.side, Math.max(0, Math.min(1, (leave ? c.s - (F.len - F.out) : F.out + c.s) / span))); x = r[0]; z = r[1]; if (Math.hypot(r[2], r[3]) > 0.01) yaw = Math.atan2(r[2], r[3]); quick = 14 } } else if (c.from && c.s >= E.in) c.from = null
+    if (leave || enter) { const F = leave ? E : c.from, G = leave ? n : E, span = F.out + G.in; if (span > 1) { const r = arc(F, G, leave ? c.side : c.fromSide, leave ? goal(c) : c.side, Math.max(0, Math.min(1, (leave ? c.s - (F.len - F.out) : F.out + c.s) / span))); x = r[0]; z = r[1]; if (Math.hypot(r[2], r[3]) > 0.01) yaw = Math.atan2(r[2], r[3]); quick = 14 } } else if (c.from && c.s >= E.in) c.from = null
     const ex = x - c.x, ez = z - c.z, far = ex * ex + ez * ez > 196
     const k = snap || far ? 1 : Math.min(1, dt * quick)
     c.x += ex * k; c.z += ez * k; c.y = ay + (by - ay) * t

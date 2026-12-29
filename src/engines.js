@@ -1,7 +1,11 @@
 // Звук самолётов: гул и свист считаются на ходу из шума и волн, записей нет. Звук идёт до слушателя со скоростью 340 м/с, поэтому запаздывает и сам меняет тон на пролёте
 const SPEED = 340, VOICES = 3
 export function engines() {
-  let ac = null, out, noise, voices = [], awake = false, quiet = 0; const wake = () => { awake = true }; for (const e of ['pointerdown', 'keydown']) addEventListener(e, wake)
+  let ac = null, out, noise, voices = [], awake = false, quiet = 0, wanted = true
+  // Браузер разрешает звук только внутри нажатия, поэтому заводим его прямо здесь; тишину потом выключит update()
+  const wake = () => { awake = true; if (!wanted) return; if (!ac) make(); if (ac.state === 'suspended' && !document.hidden) ac.resume() }; for (const e of ['pointerdown', 'keydown']) addEventListener(e, wake)
+  // Свёрнутая вкладка кадров не рисует, и сам update() звук не остановит
+  addEventListener('visibilitychange', () => { if (document.hidden && ac?.state === 'running') ac.suspend() })
   const make = () => {
     ac = new AudioContext(); out = ac.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 5; const master = ac.createGain(); master.gain.value = 0.8; out.connect(master); master.connect(ac.destination)
     noise = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate); const d = noise.getChannelData(0); let b = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b = b * 0.985 + w * 0.015; d[i] = b * 5 + w * 0.22 }
@@ -19,6 +23,7 @@ export function engines() {
   return {
     get level() { return ac?.state === 'running' ? voices.map((v) => v.vol.gain.value) : [] }, get state() { return ac?.state || 'none' }, get heard() { return voices.map((v) => v.id) },
     update(list, cam, dt, on) {
+      wanted = on
       const e = cam.matrixWorld.elements, p = cam.position, all = on && !document.hidden ? list.map((o) => { const d = Math.hypot(o.x - p.x, o.y + 3 - p.y, o.z - p.z); return { o, d, g: loud(o, d) } }).filter((q) => q.g > 0.004).sort((a, b) => b.g - a.g).slice(0, VOICES) : []
       if (!all.length) { quiet += dt; if (ac?.state === 'running') { for (const v of voices) v.vol.gain.setTargetAtTime(0, ac.currentTime, 0.2); if (quiet > 1.5) ac.suspend() } return }
       if (!awake) return; quiet = 0; if (!ac) make(); if (ac.state !== 'running') { ac.resume(); return }
@@ -27,7 +32,7 @@ export function engines() {
       for (const { o, d, g } of all) {
         let v = voices.find((q) => q.id === o.id), fresh = false; if (!v) { v = voices.find((q) => q.id < 0 && now >= (q.free || 0)); if (!v) continue; v.id = o.id; v.bump = o.bump; fresh = true }
         // Камера перескочила далеко: задержку меняем сразу и в тишине, иначе звук взвоет
-        const jump = fresh || Math.abs(d - v.d) > Math.max(12, 160 * dt + 4) * 2; v.d = d; if (jump) { v.vol.gain.cancelScheduledValues(now); v.vol.gain.setValueAtTime(0, now); v.lag.delayTime.cancelScheduledValues(now); v.lag.delayTime.setValueAtTime(d / SPEED, now); v.mute = now + 0.12 } else v.lag.delayTime.linearRampToValueAtTime(d / SPEED, now + Math.max(0.016, dt))
+        const jump = fresh || Math.abs(d - v.d) > Math.max(12, 160 * dt + 4) * 2; v.d = d; if (jump) { set(v.vol.gain, 0, 0.012); v.lag.delayTime.cancelScheduledValues(now); v.lag.delayTime.setValueAtTime(d / SPEED, now + 0.07); v.mute = now + 0.12 } else if (now >= (v.mute || 0)) set(v.lag.delayTime, d / SPEED, 0.04)
         const P = o.power, prop = o.kind === 'prop'; set(v.roar.frequency, 260 + 1500 * P); set(v.rg.gain, prop ? 0.3 * P : 0.15 + 0.85 * P); set(v.ug.gain, 0.4 + 2.2 * P); set(v.fan.frequency, prop ? 900 : 1150 + 1500 * P); set(v.fg.gain, prop ? 0.004 : 0.05 * (1 - 0.55 * P)); set(v.blade.frequency, 88 + 24 * P); set(v.bg.gain, prop ? 0.2 + 0.5 * P : 0)
         set(v.dull.frequency, 350 + 9500 * Math.exp(-d / 420)); if (now >= (v.mute || 0)) set(v.vol.gain, Math.min(1.1, g * 1.5), 0.1); const side = ((o.x - p.x) * e[0] + (o.y - p.y) * e[1] + (o.z - p.z) * e[2]) / Math.max(d, 1); set(v.pan.pan, side * 0.8 * Math.min(1, d / 30))
         if (o.bump !== undefined && o.bump !== v.bump) { v.bump = o.bump; screech(v, now) }

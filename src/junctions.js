@@ -15,32 +15,37 @@ export function junctions(roads, signals) {
   roads.forEach(([k, hw, p, y, one, n], id) => {
     if (k > 5) return; const m = p.length >> 1, cut = []; for (let i = 0; i < m; i++) if (!i || i === m - 1 || arms.get(p[i * 2] + ',' + p[i * 2 + 1]) > 2) cut.push(i)
     for (let c = 1; c < cut.length; c++) for (const d of [1, -1]) {
-      const a = cut[d > 0 ? c - 1 : c], b = cut[d > 0 ? c : c - 1], node = p[a * 2] + ',' + p[a * 2 + 1]; if ((arms.get(node) || 0) < 3) continue
+      const a = cut[d > 0 ? c - 1 : c], b = cut[d > 0 ? c : c - 1], node = p[a * 2] + ',' + p[a * 2 + 1]; if ((arms.get(node) || 0) < 2) continue // два куска одной улицы встык — тоже узел: стоп-линия может уйти на второй
       const q = [], ls = [0]; for (let i = a; ; i += d) { q.push([p[i * 2] / 10, p[i * 2 + 1] / 10, y ? y[i] / 10 : 0]); if (q.length > 1) ls.push(ls.at(-1) + Math.hypot(q.at(-1)[0] - q.at(-2)[0], q.at(-1)[1] - q.at(-2)[1])); if (i === b) break }
       const len = ls.at(-1), lo = Math.min(a, b), hi = Math.max(a, b), own = (s) => s.id === id && s.i > lo && s.i <= hi, spot = (s, t) => { let i = 1; while (i < q.length - 1 && ls[i] < s) i++; const l = ls[i] - ls[i - 1] || 1, dx = (q[i][0] - q[i - 1][0]) / l, dz = (q[i][1] - q[i - 1][1]) / l, r = s - ls[i - 1]; return [q[i - 1][0] + dx * r + dz * t, q[i - 1][1] + dz * r - dx * t, q[i - 1][2] + ((q[i][2] - q[i - 1][2]) * r) / l, dx, dz] }
-      let edge = 0, open = false; const top = Math.min(40, len * 0.48); for (let s = 0.25, free = 0; s < top && free < 5; s += 0.5) { let hit = false; for (let e = -1; e <= 1 && !hit; e += 0.25) { const v = spot(s, e * (hw - 0.25)); hit = under(v[0], v[1], v[2], own, 5) } if (hit) (edge = s + 0.25), (free = 0); else free += 0.5; open = free > 4 }
-      const g = spot(0.01, 0), t = spot(Math.min(len, edge + 6), 0), A = { key: armKey(node, p[(a + d) * 2] + ',' + p[(a + d) * 2 + 1]), node, far: p[b * 2] + ',' + p[b * 2 + 1], k, hw, len, edge: Math.min(edge, top), comes: !one || (d > 0 ? one < 0 : one > 0), one: !!one, n, open, dx: t[3], dz: t[4], x: g[0], z: g[1], flat: Math.abs(g[2]) < 0.05 && Math.abs(t[2]) < 0.3, spot, own }
+      let edge = 0, open = false; const top = Math.min(44, len - 0.4); for (let s = 0.25, free = 0; s < top && free < 5; s += 0.5) { let hit = false; for (let e = -1; e <= 1 && !hit; e += 0.25) { const v = spot(s, e * (hw - 0.25)); hit = under(v[0], v[1], v[2], own, 5) } if (hit) (edge = s + 0.25), (free = 0); else free += 0.5; open = free > 4 }
+      const g = spot(0.01, 0), t = spot(Math.min(len, edge + 6), 0), A = { key: armKey(node, p[(a + d) * 2] + ',' + p[(a + d) * 2 + 1]), node, far: p[b * 2] + ',' + p[b * 2 + 1], k, hw, len, edge: open ? edge : Math.min(edge, len * 0.48), comes: !one || (d > 0 ? one < 0 : one > 0), one: !!one, n, open, dx: t[3], dz: t[4], x: g[0], z: g[1], flat: Math.abs(g[2]) < 0.05 && Math.abs(t[2]) < 0.3, spot, own }
       list.push(A); stop.set(A.key, { edge: A.edge, sig: 0, line: 0 })
     }
   })
   // ── Светофоры ── узлы рядом с точкой светофора на карте собираем в один перекрёсток
-  const nodes = new Map(); for (const a of list) if (a.k <= 3 && a.flat && a.edge > 1) (nodes.get(a.node) || nodes.set(a.node, []).get(a.node)).push(a)
-  const lit = [...nodes].filter(([, l]) => { for (let i = 0; i < signals.length; i += 2) if (Math.hypot(signals[i] / 10 - l[0].x, signals[i + 1] / 10 - l[0].z) < 24) return true; return false }).map(([node, l]) => ({ node, l, x: l[0].x, z: l[0].z })), up = lit.map((_, i) => i), root = (i) => (up[i] === i ? i : (up[i] = root(up[i])))
+  const nodes = new Map(); for (const a of list) if (a.flat) (nodes.get(a.node) || nodes.set(a.node, []).get(a.node)).push(a)
+  const lit = [...nodes].filter(([, l]) => { if (!l.some((a) => a.k <= 3 && a.edge > 1)) return false; for (let i = 0; i < signals.length; i += 2) if (Math.hypot(signals[i] / 10 - l[0].x, signals[i + 1] / 10 - l[0].z) < 24) return true; return false }).map(([node, l]) => ({ node, l, x: l[0].x, z: l[0].z })), up = lit.map((_, i) => i), root = (i) => (up[i] === i ? i : (up[i] = root(up[i])))
   for (let i = 0; i < lit.length; i++) for (let j = i + 1; j < lit.length; j++) if (Math.hypot(lit[i].x - lit[j].x, lit[i].z - lit[j].z) < 45) up[root(j)] = root(i)
   const sets = new Map(); lit.forEach((q, i) => (sets.get(root(i)) || sets.set(root(i), []).get(root(i))).push(q)); const poles = [], groups = []
+  const owner = new Map(), gone = new Set(); for (const s of sets.values()) for (const q of s) owner.set(q.node, s)
   for (const set of sets.values()) {
+    if (gone.has(set)) continue
     // Перемычки внутри перекрёстка и короткие хвосты светофора не получают: стоять там негде
-    const mine = new Set(set.map((q) => q.node)), all = set.flatMap((q) => q.l).filter((a) => !mine.has(a.far) && a.open && a.len - a.edge > HALT + 9), go = all.filter((a) => a.comes); if (go.length < 2) continue
+    const mine = new Set(set.map((q) => q.node)), mx = set.reduce((s, q) => s + q.x, 0) / set.length, mz = set.reduce((s, q) => s + q.z, 0) / set.length, outer = () => [...mine].flatMap((n) => nodes.get(n) || []).filter((a) => !mine.has(a.far)), fits = (a) => a.open && a.len - a.edge > HALT + 9
+    // Въезд слишком короткий, чтобы встать перед ним: узел за ним тоже часть перекрёстка, стоп-линия уходит дальше
+    for (let go = true; go; ) { go = false; for (const a of outer()) if (a.comes && !fits(a) && !mine.has(a.far)) { const f = nodes.get(a.far); if (!f || Math.hypot(f[0].x - mx, f[0].z - mz) > 110) continue; const o = owner.get(a.far); if (o && o !== set) { gone.add(o); for (const q of o) mine.add(q.node), owner.set(q.node, set) } mine.add(a.far); owner.set(a.far, set); go = true } }
+    const all = outer().filter(fits), go = all.filter((a) => a.comes); if (go.length < 2) continue
     // Направления, откуда едут: близкие по углу подъезды (две проезжие части одной улицы) получают зелёный вместе
-    const phases = []; for (const a of go.sort((p, q) => Math.atan2(p.dx, p.dz) - Math.atan2(q.dx, q.dz))) { const f = phases.find((g) => g[0].dx * a.dx + g[0].dz * a.dz > 0.8); f ? f.push(a) : phases.push([a]) } if (phases.length < 2) continue
-    const shift = Math.abs(Math.round(set[0].x * 7 + set[0].z * 13)) % 80, group = { x: set.reduce((s, q) => s + q.x, 0) / set.length, z: set.reduce((s, q) => s + q.z, 0) / set.length, n: phases.length, shift, arms: go }; groups.push(group)
+    const phases = []; for (const a of go.sort((p, q) => Math.atan2(p.dx, p.dz) - Math.atan2(q.dx, q.dz))) { const f = phases.find((g) => g.every((b) => b.dx * a.dx + b.dz * a.dz > 0.7)); f ? f.push(a) : phases.push([a]) } if (phases.length < 2) continue
+    const shift = Math.abs(Math.round(set[0].x * 7 + set[0].z * 13)) % 80, group = { x: set.reduce((s, q) => s + q.x, 0) / set.length, z: set.reduce((s, q) => s + q.z, 0) / set.length, n: phases.length, shift, arms: go, mine, outer: outer() }, clear = Math.min(10, CLEAR + 0.08 * Math.max(...go.map((a) => Math.hypot(a.x - mx, a.z - mz)))); groups.push(group)
     for (const a of all) Object.assign(stop.get(a.key), { sig: 1, line: a.comes ? 1 : 0 })
-    phases.forEach((f, i) => f.forEach((a) => { const w = { i, n: phases.length, shift }; stop.get(a.key).phase = w; a.phase = w
+    phases.forEach((f, i) => f.forEach((a) => { const w = { i, n: phases.length, shift, clear }; stop.get(a.key).phase = w; a.phase = w
       // Столб — слева от едущего, у стоп-линии; если там чужое полотно, отходим дальше от перекрёстка
       let best = null; for (let e = 1; e < 9 && !best; e += 0.75) for (let s = a.edge + LINE; s < Math.min(a.len - 1, a.edge + LINE + (e > 4 ? 26 : 14)); s += 1) { const v = a.spot(s, -(a.hw + e)); if (!under(v[0], v[1], v[2], () => false, 6, 0.35)) { best = v; break } } if (best) poles.push({ x: best[0], z: best[1], yaw: Math.atan2(best[3], best[4]), key: a.key, phase: w }) }))
   }
   return { stop, poles, groups, arms: list }
 }
-export const green = (w, t) => { const c = PHASE + CLEAR, q = (((t + w.shift) % (c * w.n)) + c * w.n) % (c * w.n); return q >= c * w.i && q < c * w.i + PHASE }
+export const green = (w, t) => { const c = PHASE + w.clear, q = (((t + w.shift) % (c * w.n)) + c * w.n) % (c * w.n); return q >= c * w.i && q < c * w.i + PHASE }
 // Дорога с карты в вид, понятный junctions()
 export const plain = (roads) => roads.map(([k, wd, , , p, one, n, y]) => [k, wd / 20, p, y || null, one, n])
