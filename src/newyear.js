@@ -95,7 +95,7 @@ void main(){int i=int(info.x+.5);vec4 a=A[i],b=B[i];float t=now-a.w,kind=b.y;vec
   const gong = (vol) => { const at = ac.currentTime + 0.05; for (const [k, a, len] of [[1, 1, 5], [1.48, 0.5, 3.6], [2.09, 0.42, 3], [2.71, 0.24, 2.1], [3.9, 0.12, 1.2]]) { const o = ac.createOscillator(), v = ac.createGain(); o.frequency.setValueAtTime(104 * k, at); o.frequency.exponentialRampToValueAtTime(101 * k, at + 0.5); v.gain.setValueAtTime(0.0001, at); v.gain.exponentialRampToValueAtTime(a * vol, at + 0.02); v.gain.exponentialRampToValueAtTime(0.0001, at + len); o.connect(v); v.connect(out); o.start(at); o.stop(at + len + 0.1) } }
 
   const api = {
-    on: false, year, get fired() { return api.count }, count: 0, crew, gate, hub, ends, get state() { return ac?.state || 'none' }, strikes: 0, sites: SITES, A,
+    on: false, year, fire, get fired() { return api.count }, count: 0, crew, gate, hub, ends, get state() { return ac?.state || 'none' }, strikes: 0, sites: SITES, A,
     // left: сколько секунд до полуночи; onTick(10…1), onMidnight()
     start(left, hooks = {}) { api.on = group.visible = true; api.left = left; api.hooks = hooks; api.said = 99; api.strikes = 0; api.count = 0; rest = 0; since = 0; for (const s of SITES) s.next = 0.2 + rnd() * 0.6; for (const a of A) a.w = -99; for (const e of E) e.w = -99 },
     // Отменить отсчёт: салют идёт сразу, если на улице темно
