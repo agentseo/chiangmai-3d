@@ -5,7 +5,7 @@ import { glow, pi } from './util.js'
 const GREEN = 0x3f9a78, BLUE = 0x27336f, YELLOW = 0xe6c04e, WOOD = 0x5a3420, CREAM = 0xd9cdb2, DARK = 0x241a15
 const COVERS = [0xc8452e, 0xe3b23c, 0x2f6f8f, 0xd8d2c2, 0x7a2f5a, 0x2d5a3c, 0xe07a3a, 0x34343c, 0x8fb0c0, 0xb03048]
 export function deaf(kit) {
-  const k = kit(206.2, 693.6, -1.34), f = kit(206.2, 693.6, -1.34); f.near = 80
+  const k = kit(207.7, 693.25, -1.34), f = kit(207.7, 693.25, -1.34); f.near = 80
   const w = 7.4, d = 11.4, h = 7.1, F = d / 2, x0 = -3.7, x1 = 1.1, back = -2.6, top = 3.25, cx = (x0 + x1) / 2
   // Коробка дома: глухая часть справа и сзади, зал открыт на улицу
   k.box((x1 + w / 2) / 2, 0, 0, w / 2 - x1, 3.5, d, YELLOW); k.box(cx, 0, (-F + back) / 2, x1 - x0, 3.5, back + F, CREAM); k.box(0, 3.5, 0, w, h - 3.5, d, CREAM); k.box(0, h, 0, w + 0.3, 0.25, d + 0.3, 0xb9ab90)

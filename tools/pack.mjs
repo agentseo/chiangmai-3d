@@ -8,7 +8,8 @@ import { L } from './layers.mjs'
 import { AREA } from './area.mjs'
 import { network } from './roads.mjs'
 import { bakeAll } from './bake.mjs'
-import { reconcile, SHIFT } from './reconcile.mjs'
+import { clear } from './clear.mjs'
+import { offRoad, reconcile, SHIFT } from './reconcile.mjs'
 const LON = 98.987, LAT = 18.7883, KX = 111320 * Math.cos((LAT * Math.PI) / 180), KZ = 110650
 const X = (lon) => (lon - LON) * KX, Z = (lat) => -(lat - LAT) * KZ
 const BOX = { x0: X(AREA[0]), x1: X(AREA[2]), z0: Z(AREA[3]), z1: Z(AREA[1]) }
@@ -137,8 +138,18 @@ const src = (() => {
   return src0.filter((b, i) => { if (s.gone.has(i) || !rings[i].length) return false; const [x, z] = centre(rings[i].slice(0, -1)); return !SITES.some((q) => inside(x, z, q.r)) })
     .concat(s.added.map((a) => ({ g: `POLYGON ((${[...a.r, a.r[0]].map((p) => lon(p[0]).toFixed(7) + ' ' + lat(p[1]).toFixed(7)).join(', ')}))`, nm: null, en: null, height: null, fl: null, class: null, subtype: null, roof_shape: null })))
 })()
+const oneway = new Map(load('oneway').filter((o) => o.a).map((o) => { const back = JSON.parse(o.a).some((r) => r.access_type === 'denied' && r.when?.heading === 'backward' && !r.when.mode), fwd = JSON.parse(o.a).some((r) => r.access_type === 'denied' && r.when?.heading === 'forward' && !r.when.mode); return [o.id, back ? 1 : fwd ? -1 : 0] }))
+// Названия улиц: [английское, тайское]. Чего нет на карте, остаётся пустым
+const thai = (t) => /[\u0e00-\u0e7f]/.test(t), known = new Map(); for (const e of OSM) if (e.tags.highway && e.tags.name) { const t = e.tags, k = known.get(t.name) || known.set(t.name, ['', '']).get(t.name); k[0] ||= t['name:en'] || (thai(t.name) ? '' : t.name); k[1] ||= t['name:th'] || (thai(t.name) ? t.name : '') }
+const street = (n) => { const k = known.get(n) || []; return [k[0] || (thai(n) ? '' : n), k[1] || (thai(n) ? n : '')] }
+// Дома, которые заходят на проезжую часть, подрезаем по её краю (tools/clear.mjs)
+const net = (solid) => network({ X, Z, BOX, segments: load('segment'), sources: load('roadsrc'), water: load('water'), OSM, oneway, street, solid }), roadKey = (r) => r[0] + ':' + r[4].join()
+for (const b of src) b.polys = wkt(b.g).polys.filter((p) => p[0]?.length > 3)
+const roads0 = net(() => false).roads, cleared = await clear(src.map((b) => ({ polys: b.polys, keep: b.polys.some((p) => MARKS.some((v) => inside(v[1], v[2], p[0]))) })), roads0)
+for (const [i, m] of cleared.out) src[i].polys = src[i].polys.flatMap((p, j) => m.get(j) || [p])
+console.log('дома на проезжей части:', cleared.stat)
 for (const b of src) {
-  for (const poly of wkt(b.g).polys) {
+  for (const poly of b.polys) {
     if (!poly[0] || poly[0].length < 4) continue
     const r = withYards(clean(poly[0]), poly.slice(1)), A = area(r), [cx, cz] = centre(r), seed = n++
     if (A < 9 || cx < BOX.x0 || cx > BOX.x1 || cz < BOX.z0 || cz > BOX.z1) continue
@@ -190,16 +201,27 @@ for (const b of src) {
 function key(x, z) { return Math.floor(x / 3) * 100003 + Math.floor(z / 3) }
 function mark(r) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of r) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]) } for (let x = x0; x <= x1 + 3; x += 3) for (let z = z0; z <= z1 + 3; z += 3) { const gx = Math.floor(x / 3) * 3 + 1.5, gz = Math.floor(z / 3) * 3 + 1.5; if (inside(gx, gz, r)) grid.set(key(gx, gz), 1) } }
 // ── Улицы ──
-const oneway = new Map(load('oneway').filter((o) => o.a).map((o) => { const back = JSON.parse(o.a).some((r) => r.access_type === 'denied' && r.when?.heading === 'backward' && !r.when.mode), fwd = JSON.parse(o.a).some((r) => r.access_type === 'denied' && r.when?.heading === 'forward' && !r.when.mode); return [o.id, back ? 1 : fwd ? -1 : 0] }))
-// Названия улиц: [английское, тайское]. Чего нет на карте, остаётся пустым
-const thai = (t) => /[\u0e00-\u0e7f]/.test(t), known = new Map(); for (const e of OSM) if (e.tags.highway && e.tags.name) { const t = e.tags, k = known.get(t.name) || known.set(t.name, ['', '']).get(t.name); k[0] ||= t['name:en'] || (thai(t.name) ? '' : t.name); k[1] ||= t['name:th'] || (thai(t.name) ? t.name : '') }
-const street = (n) => { const k = known.get(n) || []; return [k[0] || (thai(n) ? '' : n), k[1] || (thai(n) ? n : '')] }
 const solid = (() => { const g = new Map(); for (const b of out) { const xs = b.r.map((p) => p[0]), zs = b.r.map((p) => p[1]); for (let i = Math.floor(Math.min(...xs) / 40); i <= Math.floor(Math.max(...xs) / 40); i++) for (let j = Math.floor(Math.min(...zs) / 40); j <= Math.floor(Math.max(...zs) / 40); j++) { const k = i + ':' + j; (g.get(k) || g.set(k, []).get(k)).push(b) } } return (x, z, y) => (g.get(Math.floor(x / 40) + ':' + Math.floor(z / 40)) || []).some((b) => y < b.h && inside(x, z, b.r)) })()
-const { roads, names, report } = network({ X, Z, BOX, segments: load('segment'), sources: load('roadsrc'), water: load('water'), OSM, oneway, street, solid })
+const { roads: roads1, names, report } = net(solid); let roads = roads1.flatMap((r) => { const l = !r[7] && cleared.short.get(roadKey(r)); return l ? l.map((p) => { const q = r.slice(); q[4] = p.flatMap((v) => [dm(v[0]), dm(v[1])]); return q }) : [r] })
 // В храмовом дворе вихарны — не больше трёх самых крупных прямоугольных построек, остальное — обычные дома.
 { const drop = new Set(); for (const c of [...yards.map((y) => (y.c || []).sort((a, b) => b.sure - a.sure || b.A - a.A).filter((q, i) => q.sure || i < 3)), loose]) for (const q of c) { if (q.o.w < 4.5 || q.o.d < 3) continue; drop.add(q.i); temples.push([dm(q.o.x), dm(q.o.z), dm(q.o.w), dm(q.o.d), Math.round(q.o.a * 1000), dm(Math.min(q.h, 16)), q.name]) }
   for (let i = out.length - 1; i >= 0; i--) if (drop.has(i)) out.splice(i, 1)
   for (const q of stupas) chedis.push([dm(q.x), dm(q.z), dm(q.side), dm(q.sat || 0), Math.round(q.a * 1000), q.name, q.ruin ? 1 : 0]) }
+// Контуры этих двух домов стоят на проезжей части: модели в src/ отодвинуты от неё, контуры — вместе с ними
+for (const [n, x, z] of [['vladimir', -24, -15], ['deaf', 15, -3]]) for (const m of marks) if (m[0] === n) m[2] = m[2].map((v, i) => v + (i % 2 ? z : x))
+// Вихарн не стоит на улице: поджимаем его стены. Дорожка, которая на карте входит в храм или в модель, кончается у стены
+{ const CS = 20, near = new Map(), put = (k, v) => (near.get(k) || near.set(k, []).get(k)).push(v); for (const [k, w, kind, , p, , , y] of roads) if (k <= 5 && kind !== 5 && !y) for (let i = 0; i + 3 < p.length; i += 2) { const q = [p[i] / 10, p[i + 1] / 10, p[i + 2] / 10, p[i + 3] / 10, w / 20 + 0.4]; for (let a = Math.floor((Math.min(q[0], q[2]) - 8) / CS); a <= Math.floor((Math.max(q[0], q[2]) + 8) / CS); a++) for (let b = Math.floor((Math.min(q[1], q[3]) - 8) / CS); b <= Math.floor((Math.max(q[1], q[3]) + 8) / CS); b++) put(a + ':' + b, q) }
+  const lane = (x, z) => (near.get(Math.floor(x / CS) + ':' + Math.floor(z / CS)) || []).some(([ax, az, bx, bz, h]) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - ax - dx * t, z - az - dz * t) < h }), quad = ([x, z, w, d, a]) => { const c = Math.cos(a / 1000), s = Math.sin(a / 1000); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [(x + (i * w * c - j * d * s) / 2) / 10, (z + (i * w * s + j * d * c) / 2) / 10]) }; let moved = 0, ended = 0
+  // Вместе с цоколем (0,9 м) и крыльцом, которое у больших вихарнов выдаётся на восток на десятую часть длины (src/temples.js)
+  for (const t of temples) { let a = t[4] / 1000; if (Math.cos(a) < 0) a += Math.PI; const c = Math.cos(a), s = Math.sin(a), L = t[2] / 10, D = t[3] / 10, big = L > 22, at = (x, z) => [t[0] / 10 + x * c - z * s, t[1] / 10 + x * s + z * c], b = -L / 2 - 0.9, f = (big ? L * 0.6 : L / 2) + 0.9, d = D / 2 + 0.9
+    const r = [at(b, -d), at(f, -d), at(f, d), at(b, d)], q = offRoad(r, lane); if (!q || q === r) continue
+    const w = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) - 1.8, l = big ? w / 1.1 : w, h = Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]) - 1.8; if (l < 4.5 || h < 3) { console.log('храму тесно у дороги', at(0, 0).map(Math.round), l.toFixed(1), h.toFixed(1)); continue }
+    moved++; const mx = (q[0][0] + q[3][0]) / 2 + c * (0.9 + l / 2), mz = (q[0][1] + q[3][1]) / 2 + s * (0.9 + l / 2); t[0] = dm(mx); t[1] = dm(mz); t[2] = Math.floor(l * 10); t[3] = Math.floor(h * 10) }
+  const solidR = [...temples.map(quad), ...marks.map((m) => { const r = []; for (let i = 0; i < m[2].length; i += 2) r.push([m[2][i] / 10, m[2][i + 1] / 10]); return r })].map((r) => ({ r, a: Math.min(...r.map((p) => p[0])), b: Math.max(...r.map((p) => p[0])), c: Math.min(...r.map((p) => p[1])), d: Math.max(...r.map((p) => p[1])) }))
+  roads = roads.flatMap((r) => { if ((r[0] !== 6 && r[0] !== 13) || r[7] || r[2]) return [r]; const p = []; for (let i = 0; i < r[4].length; i += 2) p.push([r[4][i] / 10, r[4][i + 1] / 10]); const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]), l = solidR.filter((s) => s.b > Math.min(...xs) && s.a < Math.max(...xs) && s.d > Math.min(...zs) && s.c < Math.max(...zs)); if (!l.length) return [r]
+    const runs = [[]]; let hit = false; p.forEach((q, i) => { const o = p[i - 1] || q, m = Math.max(1, Math.ceil(Math.hypot(q[0] - o[0], q[1] - o[1]) / 0.4)); for (let j = i ? 1 : m; j <= m; j++) { const v = [o[0] + ((q[0] - o[0]) * j) / m, o[1] + ((q[1] - o[1]) * j) / m]; if (l.some((s) => inside(v[0], v[1], s.r))) { hit = true; if (runs.at(-1).length) runs.push([]) } else { const c = runs.at(-1); if (j !== m && c.length && c.at(-1).mid) c.pop(); else if (c.length && c.at(-1).mid) c.pop(); if (j !== m) v.mid = true; c.push(v) } } }); if (!hit) return [r]; ended++
+    return runs.filter((c) => c.length > 1 && Math.hypot(c[0][0] - c.at(-1)[0], c[0][1] - c.at(-1)[1]) > 1.5).map((c) => { const n = r.slice(); n[4] = c.flatMap((v) => [dm(v[0]), dm(v[1])]); return n }) })
+  console.log('храмов отодвинуто от улиц', moved, 'дорожек обрезано у храмов и моделей', ended) }
 // Кто фасадом к улице — магазинчик с жильём сверху; кто в глубине — дом под скатной крышей.
 const rcell = new Map()
 for (const [k, w, , , p] of roads) { if (k > 6) continue; for (let i = 0; i + 3 < p.length; i += 2) { const ax = p[i] / 10, az = p[i + 1] / 10, bx = p[i + 2] / 10, bz = p[i + 3] / 10, l = Math.hypot(bx - ax, bz - az), m = Math.ceil(l / 12); for (let j = 0; j <= m; j++) { const x = ax + ((bx - ax) * j) / m, z = az + ((bz - az) * j) / m, q = Math.floor(x / 30) + ':' + Math.floor(z / 30); (rcell.get(q) || rcell.set(q, []).get(q)).push([ax, az, bx, bz, w / 20, k]) } } }
@@ -281,7 +303,7 @@ for (const p of load('place')) {
   const x = X(+m[1]), z = Z(+m[2]); let best = null
   for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of bcell.get(Math.floor(x / 25) + i + ':' + (Math.floor(z / 25) + j)) || []) { const r = out[k].r; for (let e = 0; e < r.length; e++) { const a = r[e], b = r[(e + 1) % r.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 2.6) continue; const [d] = seg(x, z, [...a, ...b]); if (d > 14) continue; const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, nr = nearRoad(mx, mz); const nx = (b[1] - a[1]) / l, nz = -(b[0] - a[0]) / l; const facing = nr[1] !== undefined ? (nr[1] - mx) * nx + (nr[2] - mz) * nz : -1; if (facing <= 0) continue; const score = d + nr[0] * 0.8; if (!best || score < best.s) best = { s: score, a, b, l, nx, nz, k } } }
   // Дом Deaf Shop собран по фото вместе с вывеской: доску не вешаем, в поиске место остаётся
-  if (p.nm === 'Deaf Shop') { signs.push([p.nm, dm(200.5), dm(695), -134, 60, p.cat || '']); continue }
+  if (p.nm === 'Deaf Shop') { signs.push([p.nm, dm(202), dm(694.7), -134, 60, p.cat || '']); continue }
   if (!best || best.s > 26) continue
   const t = Math.max(1.6 / best.l, Math.min(1 - 1.6 / best.l, ((x - best.a[0]) * (best.b[0] - best.a[0]) + (z - best.a[1]) * (best.b[1] - best.a[1])) / best.l ** 2))
   // Вместе с шириной храним высоту свеса крыши: вывеска не должна протыкать скат

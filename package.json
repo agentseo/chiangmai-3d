@@ -7,7 +7,7 @@
     "fetch": "node tools/overture.mjs && node tools/osmapi.mjs && node tools/rasters.mjs heights && node tools/rasters.mjs heights e && node tools/rasters.mjs heights n && node tools/rasters.mjs color && node tools/rasters.mjs color e && node tools/rasters.mjs color n && node tools/canopy.mjs && node tools/canopy.mjs n && node tools/wikidata.mjs",
     "names": "node tools/names.mjs",
     "data": "node tools/pack.mjs",
-    "roads": "node tools/roadcheck.mjs",
+    "roads": "node tools/roadcheck.mjs && node tools/clash.mjs",
     "build": "rm -f web/chunk-*.js web/scan-loader-*.js web/scan.js && esbuild src/worker-geo.js --bundle --minify --format=esm --outfile=web/worker.js && esbuild src/main.js --bundle --minify --splitting --format=esm --outdir=web --entry-names=app --chunk-names=chunk-[hash]",
     "serve": "node tools/serve.mjs",
     "shots": "node tools/shots.mjs",

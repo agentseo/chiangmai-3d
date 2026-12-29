@@ -72,19 +72,39 @@ export function photoArray(images, size = 512) {
   t.onUpdate = () => { t.image.data = null }
   return t
 }
+// Комната за стеклом: луч взгляда продолжаем до задней стены, пола, потолка или боковой стены. Геометрии у неё нет
+const ROOM = `vec3 room(vec2 cell,float kind,float seed){
+ bool shop=kind>.5,cafe=kind>1.5;
+ vec3 V=normalize(vWp-cameraPosition),N=normalize(vNw),t=vec3(-N.z,0.,N.x),rd=vec3(dot(V,t),V.y,max(.02,-dot(V,N)));
+ vec2 f=fract(cell),id=floor(cell);vec3 ro=vec3(f.x*4.,f.y*3.3,0.),B=vec3(4.,3.3,shop?4.6:3.2);
+ rd.xy+=vec2(1e-4);vec3 q=(step(vec3(0.),rd)*B-ro)/rd;float d=min(q.x,min(q.y,q.z));vec3 h=ro+rd*d;
+ float r1=hs(id*1.7+seed),r2=hs(id*2.3+seed+9.);vec3 w=mix(vec3(.62,.55,.44),mix(vec3(.4,.52,.5),vec3(.66,.62,.58),r2),r1),c;
+ if(d==q.y)c=rd.y<0.?vec3(.3,.24,.19)*(.8+.4*step(.5,fract(h.x*1.25))*step(.5,fract(h.z*1.25))):vec3(.72)+.9*step(abs(h.x-2.),.55)*step(abs(h.z-1.6),.12);
+ else{c=w;vec2 s=d==q.z?h.xy:h.zy;
+  if(shop){vec2 g=vec2(s.x/.24,s.y/.46),i=floor(g),e=fract(g);float on=step(.4,s.y)*step(s.y,2.3);vec3 k=vec3(hs(i+seed),hs(i+seed+3.),hs(i+seed+7.));k=.22+.6*mix(vec3(dot(k,vec3(.33))),k,.55);if(cafe)on=0.;c=mix(c,mix(vec3(.2,.14,.1),k*k,step(.12,e.x)*step(e.y,.35+.4*hs(i+1.))),on);
+   if(cafe){c=w;if(d==q.z){c=mix(c,vec3(.24,.15,.09),step(s.y,1.1));c=mix(c,vec3(.55,.42,.28),step(abs(s.y-1.12),.04));float mb=step(abs(s.x-2.),1.3)*step(abs(s.y-2.15),.38);c=mix(c,vec3(.05,.06,.06)+.5*step(.72,hs(floor(s*vec2(14.,16.))))*step(.5,fract(s.y*8.)),mb);}else c=mix(c,vec3(.42,.3,.2),step(s.y,1.));}}
+  else if(d==q.z){float x=abs(s.x-1.1-1.6*r2);c=mix(c,vec3(.16,.1,.07),step(x,.45)*step(s.y,2.05));c=mix(c,vec3(.5,.35,.2)*(.5+r1),step(abs(s.x-3.1+1.4*r2),.42)*step(abs(s.y-1.6),.3));}}
+ // Столы и стулья в кафе: силуэты на двух плоскостях в глубине зала
+ if(cafe)for(int j=1;j>=0;j--){float z=1.3+1.5*float(j),k=z/rd.z;if(k<d){vec3 u=ro+rd*k;float x=abs(fract(u.x/2.+.25*float(j))-.5)*2.,m=max(step(x,.5)*step(abs(u.y-.74),.035),max(step(x,.04)*step(u.y,.74),max(step(abs(x-.72),.17)*step(abs(u.y-.45),.03),step(abs(x-.87),.025)*step(u.y,.9))));if(m>.5){c=hs(vec2(seed,4.))<.5?vec3(.5,.13,.09):vec3(.34,.21,.12);h.z=z;}}}
+ // Шторы у части окон
+ float cu=shop?0.:step(.62,r2);if(cu>.5){float sd=min(f.x,1.-f.x)*4.;c=mix(c,mix(vec3(.7,.62,.5),vec3(.45,.55,.6),r1)*(.75+.25*sin(ro.x*34.)),step(sd,1.15));}
+ return c*(.2+.3*exp(-h.z*.45));}
+`
 export function wallMaterial(tex) {
   const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: T.FrontSide })
   return patch(m, 'wall', {
     uniforms: { fac: { value: tex } },
-    vert: 'attribute vec4 cell;varying vec4 vCell;\n',
-    vertex: { begin_vertex: '#include <begin_vertex>\n vCell=cell;' },
-    frag: `precision highp sampler2DArray;uniform sampler2DArray fac;varying vec4 vCell;vec4 fx;float lit;\n` + NOISE,
+    vert: 'attribute vec4 cell;varying vec4 vCell;varying vec3 vWp;varying vec3 vNw;\n',
+    vertex: { begin_vertex: '#include <begin_vertex>\n vCell=cell;vWp=position;vNw=normal;' },
+    frag: `precision highp sampler2DArray;uniform sampler2DArray fac;varying vec4 vCell;varying vec3 vWp;varying vec3 vNw;vec4 fx;float lit,rm;\n` + NOISE + ROOM,
     fragment: {
       color_fragment: `float seed=vCell.w,lay=floor(vCell.z+.5),grd=floor(lay/32.);lay-=grd*32.;
  vec2 cl=floor(vCell.xy);float up=step(1.,cl.y);
  float layer=mix(grd,lay,up);
  fx=textureGrad(fac,vec3(vCell.xy,layer),dFdx(vCell.xy),dFdy(vCell.xy));
  float g=1.-smoothstep(.1,.45,fx.a),p=smoothstep(.55,.95,fx.a);
+ rm=abs(layer-11.)<.5?0.:g*(1.-smoothstep(45.,85.,distance(cameraPosition,vWp)));
+ if(rm>.01)fx.rgb=mix(fx.rgb,room(vCell.xy,layer>1.5&&layer<2.5||layer>18.5?2.:layer>.5&&layer<1.5?1.:0.,seed),rm*.88);
  diffuseColor.rgb=mix(fx.rgb,fx.rgb*vColor.rgb*1.12,p);
  float h=hs(cl+seed*17.3);float shop=(1.-up)*step(.45,hs(vec2(seed,3.)));
  lit=g*max(step(1.-.34*night,h),shop)*night;fx.a=g;`,
@@ -92,7 +112,7 @@ export function wallMaterial(tex) {
       metalnessmap_fragment: '#include <metalnessmap_fragment>\n metalnessFactor=fx.a*.35;',
       emissivemap_fragment: `#include <emissivemap_fragment>
  {float t=hs(floor(vCell.xy)*3.1+seed);vec3 w=mix(vec3(1.,.62,.28),mix(vec3(1.,.86,.62),vec3(.72,.88,1.),step(.86,t)),step(.45,t));
- totalEmissiveRadiance+=w*lit*(.55+.9*fract(t*7.))*(.35+fx.g*2.2);totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.6,.3)*night*.3*exp(-vCell.y*.75);}`,
+ totalEmissiveRadiance+=w*lit*(.55+.9*fract(t*7.))*mix(vec3(.35+fx.g*2.2),fx.rgb*2.4,rm);totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.6,.3)*night*.3*exp(-vCell.y*.75);}`,
     },
   })
 }

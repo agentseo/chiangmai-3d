@@ -188,11 +188,13 @@ function deltaPairs(arr) {
 }
 
 // Вывески сверяем с настоящей геометрией крыш из воркера, включая соседние дома: в старших битах ширины — высота, до которой доска не задевает скат
+let onmessage = null
 async function clearSigns(signs, msg) {
   let got = null
   globalThis.self = { postMessage: (m) => { got = m } }
-  await import('../src/worker-geo.js')
-  await globalThis.self.onmessage({ data: { task: 'buildings', wid: 0, nWorkers: 1, ...msg } })
+  // Модуль выполняется один раз за процесс: обработчик запоминаем
+  if (onmessage) globalThis.self.onmessage = onmessage; else { await import('../src/worker-geo.js'); onmessage = globalThis.self.onmessage }
+  await onmessage({ data: { task: 'buildings', wid: 0, nWorkers: 1, ...msg } })
   delete globalThis.self
   if (!got?.payload) throw Error('крыши для вывесок не построились: ' + got?.error)
   const C = 20, grid = new Map(), tris = []

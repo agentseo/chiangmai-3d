@@ -261,9 +261,11 @@ function fastOBB(r) {
 }
 
 // Место для надстройки: прямоугольник целиком на крыше. У домов с двором и уголком середина контура — пустота
-function onRoof(ring, x, z, c, s, w, d) {
+function onRoof(ring, x, z, c, s, w, d, tanks) {
   if (!inside2D(x, z, ring)) return false
   const hw = w / 2, hd = d / 2
+  // Баки с водой уже стоят: 0.75 м — их радиус с запасом
+  for (const [a, b] of tanks) { const u = Math.max(0, Math.abs(c * (a - x) - s * (b - z)) - hw), v = Math.max(0, Math.abs(s * (a - x) + c * (b - z)) - hd); if (u * u + v * v < 0.5625) return false }
   for (let i = 0; i < ring.length; i++) {
     // Ребро контура в осях прямоугольника: пересекает его — значит, часть надстройки висит за краем
     const a = ring[i], b = ring[(i + 1) % ring.length], ax = a[0] - x, az = a[1] - z, bx = b[0] - x, bz = b[1] - z
@@ -276,15 +278,15 @@ function onRoof(ring, x, z, c, s, w, d) {
   }
   return true
 }
-function roofSpot(ring, x, z, yaw, w, d) {
+function roofSpot(ring, x, z, yaw, w, d, tanks = []) {
   const c = Math.cos(yaw), s = Math.sin(yaw)
-  if (onRoof(ring, x, z, c, s, w, d)) return [x, z]
+  if (onRoof(ring, x, z, c, s, w, d, tanks)) return [x, z]
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, best = null, bd = 1e9
   for (const p of ring) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]) }
   const st = Math.max(1, (x1 - x0) / 24, (z1 - z0) / 24)
   for (let i = x0 + st / 2; i < x1; i += st) for (let j = z0 + st / 2; j < z1; j += st) {
     const q = (i - x) ** 2 + (j - z) ** 2
-    if (q < bd && onRoof(ring, i, j, c, s, w, d)) { bd = q; best = [i, j] }
+    if (q < bd && onRoof(ring, i, j, c, s, w, d, tanks)) { bd = q; best = [i, j] }
   }
   return best
 }
@@ -303,7 +305,7 @@ function buildBuildings(msg) {
     if (!c) chunks.set(k, (c = { key: k, wall: new PackedBuf(4), roof: new PackedBuf(3), wallFar: new PackedBuf(4), roofFar: new PackedBuf(3) }))
     return c
   }
-  const tankM = [], boxM = [], boxC = []
+  const tankM = [], boxM = [], boxC = [], eaveI = [], eaveV = []
   const blank = L_PLAIN * 33
   for (let bi = 0; bi < nb; bi++) {
     const s0 = bOff[bi], s1 = bOff[bi + 1]
@@ -363,6 +365,7 @@ function buildBuildings(msg) {
       }
     }
 
+    eaveI.push(bi); eaveV.push(eave)
     const n = Math.max(1, Math.round(eave / FLOOR)), top = faces ? eave : eave + (A > 60 ? 0.55 : 0.15)
     const seed = (bi % 997) + 1, lays = bLays[bi], lay = lays & 31, gr = lays >> 5, code = lay + gr * 32
     const vn = Math.max(0.01, n - 0.02)
@@ -396,12 +399,13 @@ function buildBuildings(msg) {
         cx0 /= m; cz0 /= m
         const e = ring[(rnd() * m) | 0], x = cx0 * 0.6 + e[0] * 0.4, z = cz0 * 0.6 + e[1] * 0.4
         const yaw = Math.atan2(ring[1][0] - ring[0][0], ring[1][1] - ring[0][1])
+        const tanks = []
         if (rnd() < 0.55) {
           const cnt = 1 + ((rnd() * 3) | 0)
-          for (let q = 0; q < cnt; q++) if (inside2D(x + q * 1.5, z, ring)) pushMat4(tankM, x + q * 1.5, eave, z, yaw, 1, 1, 1)
+          for (let q = 0; q < cnt; q++) if (inside2D(x + q * 1.5, z, ring)) { tanks.push([x + q * 1.5, z]); pushMat4(tankM, x + q * 1.5, eave, z, yaw, 1, 1, 1) }
         }
         if (A > 130 && h > 9) {
-          const w = 3 + rnd() * 2, d = 3 + rnd() * 3, at = roofSpot(ring, cx0, cz0, yaw, w, d)
+          const w = 3 + rnd() * 2, d = 3 + rnd() * 3, at = roofSpot(ring, cx0, cz0, yaw, w, d, tanks)
           if (at) {
             pushMat4(boxM, at[0], eave, at[1], yaw, w, 2.6, d)
             boxC.push((bWc[bi * 3] << 16) | (bWc[bi * 3 + 1] << 8) | bWc[bi * 3 + 2])
@@ -458,9 +462,9 @@ function buildBuildings(msg) {
       roofFar: ch.roofFar.finish(transfers),
     })
   }
-  const tArr = new Float32Array(tankM), bArr = new Float32Array(boxM), cArr = new Uint32Array(boxC)
-  transfers.push(tArr.buffer, bArr.buffer, cArr.buffer)
-  return { payload: { wid, chunks: outChunks, tankM: tArr, boxM: bArr, boxC: cArr }, transfers }
+  const tArr = new Float32Array(tankM), bArr = new Float32Array(boxM), cArr = new Uint32Array(boxC), eI = new Uint32Array(eaveI), eV = new Float32Array(eaveV)
+  transfers.push(eI.buffer, eV.buffer, tArr.buffer, bArr.buffer, cArr.buffer)
+  return { payload: { wid, chunks: outChunks, tankM: tArr, boxM: bArr, boxC: cArr, eaveI: eI, eaveV: eV }, transfers }
 }
 
 // ── Дороги в воркере: чанки 1800 м, объединённые тротуары/тропы, дедупликация 8-угольных дисков ──
@@ -495,21 +499,24 @@ function buildRoads(msg) {
       m, discs,
       at(x, z) { const k = Math.floor(x / RCH) + ':' + Math.floor(z / RCH); return m.get(k) || m.set(k, new RoadBuf()).get(k) },
       // w и kind — как у полотна, которое диск закрывает: оттенок тот же. Диск на 12 мм ниже полотна, иначе они мерцают
-      addDisc(x, z, r, y, w, kind) {
+      addDisc(x, z, r, y, w, kind, crown = 0) {
         const k = Math.round(x * 5) + ':' + Math.round(z * 5) + ':' + Math.round(y * 10) + ':' + kind
         const prev = discs.get(k)
-        if (!prev || r > prev[2]) discs.set(k, [x, z, r, y - 0.012, w, kind])
+        if (!prev || r > prev[2]) discs.set(k, [x, z, r, y - 0.012, w, kind, crown])
       },
     }
   }
   const walk = mk(), asph = mk()
-  const ribbon = (buf, pts, hw, y, k0, k1, k2, ys, v0 = 0, v1 = 0) => {
+  // crown — выпуклость полотна, как у настоящей дороги: середина выше краёв. Где две дороги расходятся под острым углом,
+  // их полотна лежат друг на друге; середина одной закрывает бордюр другой, и полосы не мерцают
+  const CROWN = 0.05
+  const ribbon = (buf, pts, hw, y, k0, k1, k2, ys, v0 = 0, v1 = 0, crown = 0) => {
     const m = pts.length; if (m < 2) return
     let len = v0; const ls = new Float32Array(m); ls[0] = v0
     for (let i = 1; i < m; i++) ls[i] = (len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
     if (len - v0 < 0.2) return
     len += v1
-    let p0 = -1, p1 = -1
+    let p0 = -1, p1 = -1, pm = -1
     for (let i = 0; i < m; i++) {
       const a = pts[i > 0 ? i - 1 : 0], b = pts[i], c = pts[i < m - 1 ? i + 1 : m - 1]
       let n1x = b[1] - a[1], n1z = a[0] - b[0], n2x = c[1] - b[1], n2z = b[0] - c[0]
@@ -522,7 +529,11 @@ function buildRoads(msg) {
       const ox = (px + qx) * k, oz = (pz + qz) * k, h = y + (ys ? ys[i] : 0)
       const i0 = buf.v(b[0] - ox, h, b[1] - oz, -hw, ls[i], len, hw, k0, k1, k2)
       const i1 = buf.v(b[0] + ox, h, b[1] + oz, hw, ls[i], len, hw, k0, k1, k2)
-      if (p0 >= 0) { buf.tri(p0, i0, p1); buf.tri(i0, i1, p1) }
+      if (crown) {
+        const im = buf.v(b[0], h + crown, b[1], 0, ls[i], len, hw, k0, k1, k2)
+        if (p0 >= 0) { buf.tri(p0, i0, pm); buf.tri(i0, im, pm); buf.tri(pm, im, p1); buf.tri(im, i1, p1) }
+        pm = im
+      } else if (p0 >= 0) { buf.tri(p0, i0, p1); buf.tri(i0, i1, p1) }
       p0 = i0; p1 = i1
     }
   }
@@ -530,9 +541,9 @@ function buildRoads(msg) {
     const N = 12, step = (2 * Math.PI) / N
     const cos = new Float32Array(N), sin = new Float32Array(N)
     for (let i = 0; i < N; i++) { cos[i] = Math.cos(i * step); sin[i] = Math.sin(i * step) }
-    for (const [x, z, r, y, w, kind] of layer.discs.values()) {
+    for (const [x, z, r, y, w, kind, crown] of layer.discs.values()) {
       const buf = layer.at(x, z)
-      const c = buf.v(x, y, z, 0, 0, 0, w, kind, 0, 0)
+      const c = buf.v(x, y + crown, z, 0, 0, 0, w, kind, 0, 0)
       const first = buf.v(x + cos[0] * r, y, z + sin[0] * r, 0, 0, 0, w, kind, 0, 0)
       let prev = first
       for (let i = 1; i < N; i++) {
@@ -572,7 +583,7 @@ function buildRoads(msg) {
         if (Math.abs(end(1)) < 0.06) walk.addDisc(p[l - 1][0], p[l - 1][1], hw + sw, 0.03, hw + sw, 1)
       }
     }
-    const layer = asph, buf = layer.at(p[0][0], p[0][1]), y = big(k) ? 0.075 : 0.05
+    const layer = asph, buf = layer.at(p[0][0], p[0][1]), y = big(k) ? 0.05 : 0.055, crown = big(k) ? CROWN : 0
     let run = [p[0]], ryA = [end(0)]
     const cut = (i) => { const q = rPts[ro + i * 2] + ',' + rPts[ro + i * 2 + 1]; return big(k) ? (arms.get(q) || 0) > 2 && mainAt.has(q) : false }
     const node = (i) => cut(i) || (arms.get(rPts[ro + i * 2] + ',' + rPts[ro + i * 2 + 1]) || 0) < 2
@@ -585,9 +596,9 @@ function buildRoads(msg) {
         let rlen = 0; for (let j = 1; j < run.length; j++) rlen += Math.hypot(run[j][0] - run[j - 1][0], run[j][1] - run[j - 1][1])
         const long = rlen > 34
         const sig = (q) => long && signal.has(Math.round(q[0] / 25) + ':' + Math.round(q[1] / 25)) ? 1 : 0
-        ribbon(buf, run, hw, y, big(k) ? (one ? 2 : 1) : 0, (n || 1) + (k <= 2 ? 0.5 : 0), (from ? sig(run[0]) : 0) + 2 * (to ? sig(run[run.length - 1]) : 0), ryA, from ? 0 : 9, to ? 0 : 9)
-        layer.addDisc(run[0][0], run[0][1], hw, y + ryA[0], hw, 0)
-        layer.addDisc(run[run.length - 1][0], run[run.length - 1][1], hw, y + ryA[ryA.length - 1], hw, 0)
+        ribbon(buf, run, hw, y, big(k) ? (one ? 2 : 1) : 0, (n || 1) + (k <= 2 ? 0.5 : 0), (from ? sig(run[0]) : 0) + 2 * (to ? sig(run[run.length - 1]) : 0), ryA, from ? 0 : 9, to ? 0 : 9, crown)
+        layer.addDisc(run[0][0], run[0][1], hw, y + ryA[0], hw, 0, crown)
+        layer.addDisc(run[run.length - 1][0], run[run.length - 1][1], hw, y + ryA[ryA.length - 1], hw, 0, crown)
         run = [p[i]]; ryA = [Y ? Y[i] : 0]; from = to
       }
     }

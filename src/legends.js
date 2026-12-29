@@ -41,7 +41,7 @@ export function legends(scene, { city, wall, street, on }) {
     let last = ''; s.tick = (t) => { const v = t % 7 < 6 ? '999' : '998'; if (v !== last) b.paint([(last = v)]) }
   }
   { // Deaf Shop: сам бар в src/deaf.js, здесь музыка и толпа на тротуаре
-    const a = -1.34, [x, z] = room(201 + Math.sin(a) * 2, 697 + Math.cos(a) * 2, 0.9, 12); const s = add('deaf', x, z, a, [], [], { r: 14, tune: 'vinyl' }); s.busy = (px, pz) => Math.hypot(px - x, pz - z) < 1; crowd(s, 26, 9)
+    const a = -1.34, [x, z] = room(202.4 + Math.sin(a) * 2, 696.7 + Math.cos(a) * 2, 0.9, 12); const s = add('deaf', x, z, a, [], [], { r: 14, tune: 'vinyl' }); s.busy = (px, pz) => Math.hypot(px - x, pz - z) < 1; crowd(s, 26, 9)
   }
   { // North Gate Jazz: саксофон, контрабас, слушатели у рва
     const [x, z] = room(4, -770, 1, 10), s = add('jazz', x, z, Math.PI, [brick(0, 0.09, 0, 3, 0.18, 1.6, 0x5a3a24), lathe([[0.02, 0], [0.2, 0.05], [0.24, 0.35], [0.13, 0.6], [0.19, 0.85], [0.05, 1.02], [0.03, 1.75]], 12, 0.95, 0.2, 0.2, 0x8a4a20), { geo: new T.TorusGeometry(0.1, 0.035, 6, 10, 4), x: -0.75, y: 1.15, z: 0.42, c: 0xe0a83a }, tube(-0.68, 1.3, 0.35, 0.03, 0.5, 0xe0a83a, { rx: 0.5 }), tube(-0.1, 0.5, 0.15, 0.24, 0.3, 0xc3242a), tube(0.28, 0.85, 0.1, 0.2, 0.015, 0xe0b850), tube(0.28, 0.5, 0.1, 0.015, 0.7, STEEL)], [[board(['JAM TONIGHT'], 1.7, 0.34, { bg: '#0f2138', fg: '#ffe3a1' }), 0, 2.35, -0.6]], { r: 16, tune: 'jazz' }); s.busy = (px, pz) => Math.hypot(px - x, pz - z) < 2.2

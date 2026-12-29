@@ -47,13 +47,16 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
   const firm = (x, z, y, f0) => level.pass(x, z, y) && level.floor(x, z, y) >= f0 - 0.9, step = (x, z, X, Z) => { const y = cam.position.y - EYE; if (!ok(X, Z, y)) return false; const f = level.floor(x, z, y), f0 = y < f + 1 ? f : -99, all = (a, b) => RING.every(([i, j]) => firm(a + i, b + j, y, f0)); return all(X, Z) || (!all(x, z) && firm(X, Z, y, f0)) }
   const shut = (p, x, z) => solid(x, p.y, z) || (!level.pass(x, z, p.y - 1.3) && level.pass(p.x, p.z, p.y - 1.3))
   const solid = (x, y, z) => hit(x, z, y - 0.7)
+  // Shift: чем дольше держишь на ходу, тем быстрее, отпустил — сразу обычная скорость
+  const TOP = 1200, RUN = 25; let held = 0
   c.move = (dt) => {
     const p = cam.position
     if (c.tour) { const n = tourPath.length; tk += dt; let i = 0, a = tk; while (a > tourPath[i % n][2]) a -= tourPath[i++ % n][2]; const P = (j) => tourPath[(j + n * 9) % n], k = a / P(i)[2], cr = (w) => new T.CatmullRomCurve3([P(i - 1)[w], P(i)[w], P(i + 1)[w], P(i + 2)[w]].map((v) => new T.Vector3(...v)), false, 'centripetal').getPoint((1 + ease(k)) / 3); p.copy(cr(0)); const o = hit(p.x, p.z, p.y - 6); if (o) p.y = o.h + 6; cam.lookAt(cr(1)); return }
     if (flight) { const f = flight; f.k = Math.min(1, f.k + dt / f.sec); const q = f.top ? ease(clamp((f.k - 0.28) / 0.44, 0, 1)) : ease(f.k); p.lerpVectors(f.p0, f.p1, q); p.y = !f.top ? arc(f, q) : f.k < 0.5 ? f.p0.y + (f.top - f.p0.y) * ease(Math.min(1, f.k / 0.28)) : f.top + (f.p1.y - f.top) * ease(clamp((f.k - 0.72) / 0.28, 0, 1)); tgt.lerpVectors(f.t0, f.t1, q); if (tgt.distanceToSquared(p) > 4) cam.lookAt(tgt); if (f.k >= 1) { flight = null; sync() } return }
     aim(); const has = (...k) => (k.some((v) => keys.has(v)) ? 1 : 0), f = has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown') - pad.y, s = has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft') + pad.x, fast = has('ShiftLeft', 'ShiftRight') || Math.hypot(pad.x, pad.y) > 1.25, sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), len = Math.max(1, Math.hypot(f, s))
+    const lift = has('Space', 'KeyE') - has('KeyC', 'KeyQ'); held = fast && (f || s || (lift && c.mode === 'fly')) ? held + dt : 0; const gain = Math.exp(Math.min(held, 12) * 0.55)
     if (c.mode === 'walk') {
-      want.set((-sy * f + cy * s) / len, 0, (-cy * f - sy * s) / len).multiplyScalar(fast ? 9 : 4); vel.x += (want.x - vel.x) * (1 - Math.exp(-dt * 14)); vel.z += (want.z - vel.z) * (1 - Math.exp(-dt * 14))
+      want.set((-sy * f + cy * s) / len, 0, (-cy * f - sy * s) / len).multiplyScalar(fast ? Math.min(RUN, 9 * Math.exp(held * 0.18)) : 4); vel.x += (want.x - vel.x) * (1 - Math.exp(-dt * 14)); vel.z += (want.z - vel.z) * (1 - Math.exp(-dt * 14))
       if (!ok(p.x, p.z, p.y - EYE)) { const [X, Z] = free(p.x, p.z, p.y - EYE); p.x = X; p.z = Z }
       // Мелкими шагами: на бегу не проскочить тонкую стену
       const n = Math.max(1, Math.ceil((Math.hypot(vel.x, vel.z) * dt) / 0.2)); for (let i = 0; i < n; i++) { const dx = (vel.x * dt) / n, dz = (vel.z * dt) / n; if (step(p.x, p.z, p.x + dx, p.z)) p.x += dx; else vel.x = 0; if (step(p.x, p.z, p.x, p.z + dz)) p.z += dz; else vel.z = 0 }
@@ -61,10 +64,10 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
       // Вверх по лестнице и съезду поднимаемся плавно, вниз не подпрыгиваем
       if (p.y < g) { p.y += (g - p.y) * Math.min(1, dt * 16); if (g - p.y < 0.01 || g - p.y > 0.8) p.y = g; vy = 0 } else if (on_ === false && vy <= 0 && p.y - g < 0.45) { p.y += (g - p.y) * Math.min(1, dt * 16); vy = 0 } const top = level.roof(p.x, p.z, p.y - EYE); if (p.y > top - 0.25) { p.y = Math.max(g, top - 0.25); vy = Math.min(vy, 0) } return
     }
-    const up = has('Space', 'KeyE') - has('KeyC', 'KeyQ'), v = clamp(p.y * 0.55, 13, 190) * c.speed * (fast ? 3 : 1); fwd.set(-sy * Math.cos(c.pitch), Math.sin(c.pitch), -cy * Math.cos(c.pitch))
-    want.copy(fwd).multiplyScalar(f).add(tgt.set(cy * s, up, -sy * s)); if (want.lengthSq() > 1) want.normalize(); want.multiplyScalar(v); vel.lerp(want, 1 - Math.exp(-dt * 7)); if (vel.lengthSq() < 1e-4) vel.set(0, 0, 0)
+    const v0 = clamp(p.y * 0.55, 13, 190) * c.speed, v = fast ? Math.min(Math.max(TOP, v0 * 3), v0 * 3 * gain) : v0; fwd.set(-sy * Math.cos(c.pitch), Math.sin(c.pitch), -cy * Math.cos(c.pitch))
+    want.copy(fwd).multiplyScalar(f).add(tgt.set(cy * s, lift, -sy * s)); if (want.lengthSq() > 1) want.normalize(); want.multiplyScalar(v); vel.lerp(want, 1 - Math.exp(-dt * 7)); if (vel.lengthSq() < 1e-4) vel.set(0, 0, 0)
     const o = solid(p.x, p.y, p.z); if (o) p.y = o.h + 1.2
-    const y0 = p.y, n = Math.min(24, Math.max(1, Math.ceil((vel.length() * dt) / 1.5))); for (let i = 0; i < n; i++) { const k = dt / n; if (!shut(p, p.x + vel.x * k, p.z)) p.x += vel.x * k; else vel.x = 0; if (!shut(p, p.x, p.z + vel.z * k)) p.z += vel.z * k; else vel.z = 0; if (!solid(p.x, p.y + vel.y * k, p.z)) p.y += vel.y * k; else vel.y = 0 }
+    const y0 = p.y, n = Math.min(64, Math.max(1, Math.ceil((vel.length() * dt) / 1.5))); for (let i = 0; i < n; i++) { const k = dt / n; if (!shut(p, p.x + vel.x * k, p.z)) p.x += vel.x * k; else vel.x = 0; if (!shut(p, p.x, p.z + vel.z * k)) p.z += vel.z * k; else vel.z = 0; if (!solid(p.x, p.y + vel.y * k, p.z)) p.y += vel.y * k; else vel.y = 0 }
     p.x = clamp(p.x, box[0] - 500, box[2] + 500); p.z = clamp(p.z, box[1] - 500, box[3] + 500); // Пол и потолок ищем от высоты до шага: на скорости не проскочить сквозь улицу в тоннель
     const g = level.floor(p.x, p.z, Math.max(y0, p.y) - 1.3) + 1.3, top = level.roof(p.x, p.z, Math.min(y0, p.y) - 1.3); p.y = clamp(p.y, g, 2200); if (p.y > top - 0.4 && p.y - vel.y * dt < top) { p.y = Math.max(g, top - 0.4); vel.y = Math.min(0, vel.y) }
   }

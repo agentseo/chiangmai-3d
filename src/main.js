@@ -3,6 +3,7 @@ import { U, focus, inside, freeze } from './util.js'
 import { loadCityData, buildHitGrid, buildRoadGrid } from './fast-data.js'
 import { mergeTempleFar, createWarmer } from './opt-scene.js'
 import { facadeArray, photoArray, wallMaterial, roofMaterial } from './facades.js'
+import { relief } from './relief.js'
 import { mountBuildings, ground, water, mountRoads, pairs, Chunks } from './city.js'
 import { landmarks } from './landmarks.js'
 import { temples, solids } from './temples.js'
@@ -137,6 +138,8 @@ async function start() {
   bar(0.75, t('l4'))
   const [bResults, rResult] = await Promise.all([Promise.all(bPromises), rPromise])
   mountBuildings(scene, bResults, wallM, roofM)
+  const eaves = new Float32Array(raw.nb); for (const q of bResults) for (let i = 0; i < q.eaveI.length; i++) eaves[q.eaveI[i]] = q.eaveV[i]
+  const detail = relief(scene, raw, eaves, hit)
   const info = mountRoads(scene, rResult, tex)
   for (const w of workers) w.terminate()
   // Растр карты города строим в том же roadWorker уже фоном, не задерживая body.ready
@@ -208,12 +211,16 @@ async function start() {
   const found = $('#found'), q = $('#q'); let list = []; const others = (p) => [p.en, p.th].filter((v) => v && v !== nameOf(p)).join(' · ')
   const pick = (p) => { found.hidden = true; q.blur(); stopTour(); if (p.a !== undefined) { let d = 13; while (d > 3 && hit(p.x + Math.sin(p.a) * d, p.z + Math.cos(p.a) * d, 3)) d -= 1; go([p.x + Math.sin(p.a) * d, 4.6, p.z + Math.cos(p.a) * d], [p.x, 3.4, p.z]) } else { const s = SPOTS.find((q2) => q2 !== SPOTS.at(-1) && Math.hypot(q2[1] - p.x, q2[2] - p.z) < 60); s ? go(s[3], [s[1], s[4], s[2]]) : go([p.x + 78, 44, p.z + 62], [p.x, 7, p.z]) } card(p) }
   q.addEventListener('input', () => { const s = q.value.trim().toLowerCase(); if (s.length < 2) { list = []; return (found.hidden = true) } const f = (l) => l.filter((p) => [p.en, p.th, p.ru, p.alt].some((v) => v?.toLowerCase().includes(s))); list = [...f(all).sort((a, b) => b.rank - a.rank), ...f(shops)].slice(0, 8); found.replaceChildren(...(list.length ? list.map((p) => { const b = document.createElement('button'); b.type = 'button'; b.append(nameOf(p)); const more = others(p); if (more) { const i = document.createElement('small'); i.textContent = more; b.append(i) } b.onclick = () => pick(p); return b }) : [Object.assign(document.createElement('p'), { textContent: t('none') })])); found.hidden = false }); $('#find').onsubmit = (e) => { e.preventDefault(); if (list[0]) pick(list[0]) }
-  let cardId = 0, shown = null, told3 = null
+  let cardId = 0, shown = null, told3 = null, facts3 = null
   const retold = () => (told3 ||= fetch('cards.json').then((v) => (v.ok ? v.json() : Promise.reject(Error(v.status)))).catch(() => { told3 = null; return {} }))
+  const facts = () => (facts3 ||= fetch('facts.json').then((v) => (v.ok ? v.json() : Promise.reject(Error(v.status)))).catch(() => { facts3 = null; return {} }))
   // Начало статьи до конца предложения. В тайском предложения делит пробел
   const brief = (s) => { if (s.length <= 340) return s; const c = s.slice(0, 340), i = Math.max(...[...c.matchAll(/[.!?](?=\s+[\p{Lu}\p{Lo}])/gu)].map((m) => m.index + 1), 0); return i > 90 ? c.slice(0, i) : c.slice(0, Math.max(c.lastIndexOf(' '), 1)).replace(/[,;:(\s]+$/, '') + '…' }
   async function card(p) {
     const el = $('#card'), id = ++cardId; el.hidden = false; shown = p; el.querySelector('h2').textContent = nameOf(p); el.querySelector('.th').textContent = others(p); const tx = el.querySelector('p'), a = el.querySelector('a'), im = el.querySelector('img'), own = el.querySelector('small'); tx.textContent = ''; a.hidden = im.hidden = own.hidden = true; im.onload = null; im.removeAttribute('src')
+    // Факты лежат у нас (web/facts.json), поэтому читаются и без Википедии
+    const li = el.querySelector('ul'), more = el.querySelector('h3'); li.replaceChildren(); li.hidden = more.hidden = true; el.scrollTop = 0
+    facts().then((d) => { const l = d[p.en]; if (id !== cardId || !l) return; li.lang = cur(); li.replaceChildren(...l.map((v) => Object.assign(document.createElement('li'), { textContent: v[LANGS.indexOf(cur())] }))); li.hidden = more.hidden = false })
     if (!p.wiki) return
     // Нет статьи на выбранном языке — показываем свой пересказ (web/cards.json), фото и ссылка остаются от статьи
     const said = p.wiki[LANGS.indexOf(cur())] ? '' : (await retold())[p.en]?.[LANGS.indexOf(cur())] || ''; if (id !== cardId) return
@@ -289,6 +296,7 @@ async function start() {
     tales.update(Math.min(dt, 0.1), t, cam.position, cam.getWorldDirection(v3), hour, calm)
     folk.update(tales.hush ? 0 : Math.min(dt, 0.1), cam.position)
     sg.update(cam.position, shooting)
+    detail.update(cam.position, shooting || need > 0)
     // Резьбу храмов не строим в момент быстрого перелёта (экономит 30-40 мс рывки), но выгружаем и строим сразу при замедлении или на высоте
     if (shooting || stepMove < 12 || cam.position.y > 400) holy.update(cam.position, shooting)
     if (sky_.update(dt, cam.position, cam.getWorldDirection(v3))) { air.set(hour); r.shadowMap.needsUpdate = true }
@@ -329,7 +337,7 @@ async function start() {
     if (now - T0 > 4000) { if (slow > 0.034 && scale > 0.75) { scale = Math.max(0.75, scale - 0.25); fails++; slow = 0.016; calmT = now; size() } else if (slow < 0.02 && scale < cap && fails < 3 && now - calmT > 10000) { scale = Math.min(cap, scale + 0.25); calmT = now; size() } }
   }
   requestAnimationFrame(loop)
-  Object.assign(window, { cm: { tales, level, lots, holy, folk, weather: sky_, setWeather, cars, cam, ctl, scene, r, setHour, go, hit, wall, onRoad, map: plan, openMap, city, all, setLang } })
+  Object.assign(window, { cm: { detail, tales, level, lots, holy, folk, weather: sky_, setWeather, cars, cam, ctl, scene, r, setHour, go, hit, wall, onRoad, map: plan, openMap, city, all, setLang } })
   async function shots() {
     let t = 10; for (const s of qs.get('shots').split('|').filter((q2) => q2.includes(':'))) { const [n, v] = s.split(':'), a = v.split(',').map(Number); cam.fov = a[7] || 48; cam.updateProjectionMatrix(); setHour(a[6]); cam.position.set(a[0], a[1], a[2]); cam.lookAt(a[3], a[4], a[5]); sl.visible = !!a[8]; sl.material.uniforms.on.value = a[8] ? 1 : 0; if (a[8]) t = 95; setWeather(WEATHER[a[9] || 0], true); await new Promise((q2) => setTimeout(q2, 60)); need = 4; const t0 = performance.now(); for (let i = 0; i < 12; i++) { if (a[10] && i === 11) sky_.strike(cam.position, cam.getWorldDirection(v3)); frame(0.05, (t += 0.05)) } const gx = r.getContext(), px = new Uint8Array(4); gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); const ms = (performance.now() - t0) / 12; r.info.autoReset = false; r.info.reset(); frame(0.05, (t += 0.05)); const { calls, triangles } = r.info.render; r.info.autoReset = true; const b = await new Promise((q2) => canvas.toBlob(q2, 'image/jpeg', 0.93)); await fetch('/shot/' + n + '.jpg', { method: 'POST', body: b }); await say(`${n}: ${ms.toFixed(1)} мс/кадр, вызовов ${calls}, треугольников ${(triangles / 1e6).toFixed(2)} млн`) }
     if (qs.has('perf')) { const groups = {}; scene.traverse((o) => { if (o.isMesh || o.isLineSegments) { const k = o.name.replace(/\d$/, '') || (o.isInstancedMesh ? 'inst' : o.material.customProgramCacheKey?.().slice(0, 9) || 'mesh'); (groups[k] ||= []).push(o) } }); const gx = r.getContext(), px = new Uint8Array(4), time = (sh) => { let t0; for (let i = 0; i < 13; i++) { if (i === 3) { gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); t0 = performance.now() } need = 0; r.shadowMap.needsUpdate = sh; U.time.value += 0.01; r.setRenderTarget(post.raw); r.clear(); r.render(scene, cam); post.finish() } gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); return ((performance.now() - t0) / 10).toFixed(1) }; await say('PERF с тенями ' + time(true) + ', без обновления теней ' + time(false)); for (const [k, l] of Object.entries(groups)) { const on = l.filter((o) => o.visible); on.forEach((o) => (o.visible = false)); const v = time(false); on.forEach((o) => (o.visible = true)); await say('  без ' + k + ' ' + v) } }

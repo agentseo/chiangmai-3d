@@ -31,7 +31,7 @@ export function rects(cells, depth = 0) {
   return side.flatMap((l) => rects(l, depth + 1))
 }
 
-const offRoad = (r, closed) => {
+export const offRoad = (r, closed) => {
   const L = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
   // Сторона за стороной: двигаем внутрь ту, у которой больше всего точек на дороге
   for (let step = 0; step < 24; step++) {

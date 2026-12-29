@@ -141,7 +141,7 @@ export function mountRoads(scene, res, tex) {
   else if(nl>1.5)ln=max(ln,lane*dash*on);
   float ds=mod(vK.z,2.)>.5?v:999.,de=vK.z>1.5?e:999.,s=min(ds,de);
   if(s<900.){float zb=step(3.2,s)*step(s,6.)*step(.5,fract(u/1.1))*step(abs(u),hw-.4);float st=step(7.,s)*step(s,7.45)*step(abs(u),hw-.3);if(max(zb,st)>ln){ln=max(zb,st);lc=vec3(.8);}}
-  float ks=smoothstep(hw-.45,hw-.4,abs(u))*on;if(fract(vK.y)>.25&&ks>ln){ln=ks*.85;lc=mix(vec3(.75),vec3(.55,.09,.07),step(.5,fract(v/2.)));}
+  float ks=smoothstep(hw-.45,hw-.4,abs(u))*on*(1.-far*far);if(fract(vK.y)>.25&&ks>ln){ln=ks*.85;lc=mix(vec3(.75),vec3(.55,.09,.07),step(.5,fract(v/2.)));}
  }
  diffuseColor.rgb=mix(diffuseColor.rgb,lc*(.75+.3*wear),ln*(.55+.35*wear)*(1.-far*.4));` : ''}` },
   })
