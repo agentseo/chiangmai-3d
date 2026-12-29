@@ -283,7 +283,7 @@ export function traffic(scene, city, info, count = 3200) {
 
 // ── Фонари, столбы с проводами (чанки 400 м, только вблизи < 320 м), припаркованные скутеры ──
 export function street(scene, city, blocked, onRoad, level) {
-  const L1 = [], L2 = [], pool = [], pole = [], park = [], wireCells = new Map(), r = dice(5)
+  const L1 = [], L2 = [], L3 = [], L4 = [], pool = [], pole = [], park = [], wireCells = new Map(), r = dice(5)
   const addWire = (x0, y0, z0, x1, y1, z1) => {
     const k = Math.floor(x0 / 800) + ':' + Math.floor(z0 / 800)
     let a = wireCells.get(k); if (!a) wireCells.set(k, (a = []))
@@ -292,14 +292,17 @@ export function street(scene, city, blocked, onRoad, level) {
   const walk = (p, gap, start, f) => { let left = start, l; for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i]; l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 1e-3) continue; const d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; while (left < l) { f(a[0] + d[0] * left, a[1] + d[1] * left, d); left += gap } left -= l } }
   for (const [k, wd, kind, , pd, , , yd] of city.roads) {
     if (kind === 5 || kind === 4) continue; const p = pairs(pd), hw = wd / 20, deck = kind === 2 || kind === 3; let s = 1
-    if (big(k)) walk(p, k === 3 ? 38 : 31, 12, (x, z, d) => { s = -s; const h = yd ? level.deck(x, z) : 0, up = h > 0.3 && kind !== 2, pit = h < -0.3, o = hw + (up ? 0.42 : pit ? 1.12 : 0.9), X = x + d[1] * o * s, Z = z - d[0] * o * s; if (blocked(X, Z) || (kind !== 2 && kind !== 3 && onRoad(X, Z, 0.3))) return; L1.push([mat4(X, pit ? 0.1 : h, Z, Math.atan2(-d[1] * s, d[0] * s))]); if (up || pit) pool.push(mat4(x, h + 0.12, z, 0, Math.min(13, hw * 1.25))); else pool.push(mat4(X - d[1] * s * 2, h + 0.12, Z + d[0] * s * 2, 0, 13)) })
+    if (big(k)) walk(p, k === 3 ? 38 : 31, 12, (x, z, d) => { s = -s; const h = yd ? level.deck(x, z) : 0, up = h > 0.3 && kind !== 2, pit = h < -0.3, o = hw + (up ? 0.42 : pit ? 1.12 : 0.9), X = x + d[1] * o * s, Z = z - d[0] * o * s; if (blocked(X, Z) || (kind !== 2 && kind !== 3 && onRoad(X, Z, 0.3))) return; L1.push([mat4(X, pit ? 0.1 : h, Z, Math.atan2(-d[1] * s, d[0] * s))]); if (up || pit) pool.push(mat4(x, h + 0.12, z, 0, Math.min(13, hw * 1.25))); else { const e = Math.max(2, Math.min(6, hw * 0.55)); pool.push(mat4(X - d[1] * s * e, h + 0.12, Z + d[0] * s * e, 0, Math.max(13, hw * 1.5))) } })
+    // Проезды и дворовые улочки: простой столб с лампой, на той стороне, где есть место
+    if (k === 6 && !deck && !yd && wd >= 30 && p.length > 1) walk(p, 42, 14, (x, z, d) => { for (const q of [1, -1]) { const o = hw + 0.45, X = x + d[1] * o * q, Z = z - d[0] * o * q; if (blocked(X, Z) || onRoad(X, Z, 0.15)) continue; L4.push([mat4(X, 0, Z, Math.atan2(-d[1] * q, d[0] * q))]); pool.push(mat4(X - d[1] * q * 1.3, 0.12, Z + d[0] * q * 1.3, 0, 8)); return } })
     if (!deck && !yd && (k === 3 || k === 4 || k === 5)) {
       let prev = null; const sd = r() < 0.5 ? 1 : -1, o = hw + (k === 3 ? 1.9 : 0.5)
       walk(p, 33, 6, (x, z, d) => {
         const X = x + d[1] * o * sd, Z = z - d[0] * o * sd
         if (blocked(X, Z) || onRoad(X, Z, 0.1)) { prev = null; return }
         pole.push([mat4(X, 0, Z, Math.atan2(d[0], d[1]))])
-        if (k > 3 && pole.length % 2) pool.push(mat4(X, 0.12, Z, 0, 8))
+        // Светильник висит на самом столбе и смотрит на улицу: раньше свет на земле был, а лампы над ним нет
+        if (k > 3) { L3.push([mat4(X, 0, Z, Math.atan2(-d[1] * sd, d[0] * sd))]); pool.push(mat4(X - d[1] * sd * 1.5, 0.12, Z + d[0] * sd * 1.5, 0, 9)) }
         if (prev) {
           for (const [h, q] of [[8.3, -0.7], [8.3, 0], [8.3, 0.7], [6.4, 0.1], [6.2, 0.15], [5.9, 0.1]]) {
             let ux = 0, uy = 0, uz = 0
@@ -320,7 +323,9 @@ export function street(scene, city, blocked, onRoad, level) {
   for (const w of city.water) if (w[0] === 2) { const p = pairs(w[1]); p.push(p[0]); walk(p, 24, 5, (x, z, d) => { const X = x + d[1] * 1.7, Z = z - d[0] * 1.7; if (blocked(X, Z) || onRoad(X, Z, 0.6)) return; L2.push([mat4(X, 0, Z)]); pool.push(mat4(X, 0.12, Z, 0, 8)) }) }
   const m = painted('lamp', { flood: 0, roughness: 0.6, metalness: 0.3 }), bulb = glow(0xffc27a, 7)
   const prism = (r, h, y, c) => ({ geo: new T.CylinderGeometry(r, r, h, 3, 1, true), y, c })
-  lod(scene, 'lampA', m, L1, [[220, merge([{ geo: new T.CylinderGeometry(0.06, 0.11, 8.2, 6, 1, true), y: 4.1, c: 0x7d8286 }, { geo: new T.CylinderGeometry(0.045, 0.045, 2.2, 5, 1, true), y: 8.4, z: 1, rx: pi / 2 - 0.2, c: 0x7d8286 }, brick(0, 8.6, 2.1, 0.26, 0.12, 0.7, 0x5a5f64), brick(0, 8.52, 2.1, 0.2, 0.05, 0.56, bulb)])], [2600, merge([prism(0.09, 8.2, 4.1, 0x7d8286), brick(0, 8.52, 2, 0.34, 0.12, 0.7, bulb)])]])
+  lod(scene, 'lampA', m, L1, [[220, merge([{ geo: new T.CylinderGeometry(0.06, 0.11, 8.2, 6, 1, true), y: 4.1, c: 0x7d8286 }, { geo: new T.CylinderGeometry(0.045, 0.045, 2.2, 5, 1, true), y: 8.4, z: 1, rx: pi / 2 - 0.2, c: 0x7d8286 }, brick(0, 8.6, 2.1, 0.26, 0.12, 0.7, 0x5a5f64), brick(0, 8.52, 2.1, 0.32, 0.07, 0.78, bulb)])], [2600, merge([prism(0.09, 8.2, 4.1, 0x7d8286), brick(0, 8.52, 2, 0.34, 0.12, 0.7, bulb)])]])
+  lod(scene, 'lampC', m, L3, [[200, merge([brick(0, 7.3, 0.7, 0.05, 0.05, 1.3, 0x7d8286), brick(0, 7.32, 1.45, 0.2, 0.1, 0.5, 0x5a5f64), brick(0, 7.25, 1.45, 0.27, 0.06, 0.58, bulb)])], [2400, merge([brick(0, 7.28, 1.45, 0.34, 0.12, 0.62, bulb)])]])
+  lod(scene, 'lampD', m, L4, [[160, merge([{ geo: new T.CylinderGeometry(0.045, 0.07, 5.4, 6, 1, true), y: 2.7, c: 0x7d8286 }, brick(0, 5.38, 0.45, 0.05, 0.05, 0.95, 0x7d8286), brick(0, 5.4, 0.95, 0.18, 0.09, 0.42, 0x5a5f64), brick(0, 5.34, 0.95, 0.25, 0.05, 0.5, bulb)])], [1700, merge([prism(0.06, 5.4, 2.7, 0x7d8286), brick(0, 5.36, 0.95, 0.3, 0.1, 0.52, bulb)])]])
   lod(scene, 'lampB', m, L2, [[200, merge([lathe([[0.2, 0], [0.2, 0.3], [0.1, 0.4], [0.07, 2.9], [0.14, 3.0], [0.05, 3.1]], 8, 0, 0, 0, 0xe8e2d2), { geo: new T.SphereGeometry(0.21, 8, 6), y: 3.28, c: bulb }, { geo: new T.ConeGeometry(0.16, 0.3, 6), y: 3.6, c: 0xd0a040 }, { geo: new T.TorusGeometry(0.13, 0.03, 4, 8).rotateX(pi / 2), y: 2.2, c: 0xd0a040 }])], [2200, merge([prism(0.08, 3, 1.5, 0xe8e2d2), { geo: new T.OctahedronGeometry(0.22, 0), y: 3.28, c: bulb }])]])
   const poleMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })
   lod(scene, 'pole', poleMat, pole, [[240, merge([brick(0, 4.4, 0, 0.24, 8.8, 0.24, 0xa8a398), brick(0, 8.2, 0, 1.7, 0.12, 0.12, 0x8a857a), brick(0, 6.2, 0.02, 0.5, 0.5, 0.3, 0x33363a)])], [900, merge([prism(0.15, 8.8, 4.4, 0xa8a398), brick(0, 8.2, 0, 1.7, 0.12, 0.12, 0x8a857a)])]], { shadow: 1 })
@@ -342,8 +347,8 @@ export function street(scene, city, blocked, onRoad, level) {
     }
   }
   lod(scene, 'parked', painted('car', { paint: true, flood: 0.06, roughness: 0.38, metalness: 0.25 }), park, [[70, merge(bike(false))], [260, merge([brick(0, 0.5, 0, 0.28, 0.55, 1.6, PAINT), brick(0, 0.95, 0.45, 0.55, 0.1, 0.1, 0x202226)])]], { shadow: 1 })
-  // Пятна света под фонарями
-  const pmtl = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { night: U.night }, vertexShader: 'varying vec2 v;varying float f;void main(){v=uv-.5;vec4 p=viewMatrix*instanceMatrix*vec4(position,1.);f=smoothstep(3000.,300.,-p.z);gl_Position=projectionMatrix*p;gl_Position.z-=.0006*gl_Position.w*0.+.02;}', fragmentShader: 'uniform float night;varying vec2 v;varying float f;void main(){float r=length(v)*2.;gl_FragColor=vec4(vec3(1.,.6,.27)*pow(max(0.,1.-r),2.)*night*.23*(.35+.65*f),1.);}' })
+  // Пятна света под фонарями. Асфальт нарисован со сдвигом глубины −5 и под острым углом закрывал свет, поэтому сдвиг пятна больше
+  const pmtl = new T.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -42, blending: T.AdditiveBlending, uniforms: { night: U.night }, vertexShader: 'varying vec2 v;varying float f;void main(){v=uv-.5;vec4 p=viewMatrix*instanceMatrix*vec4(position,1.);f=smoothstep(3000.,300.,-p.z);gl_Position=projectionMatrix*p;}', fragmentShader: 'uniform float night;varying vec2 v;varying float f;void main(){float r=length(v)*2.;gl_FragColor=vec4(vec3(1.,.6,.27)*pow(max(0.,1.-r),2.)*night*.23*(.35+.65*f),1.);}' })
   const pg = new T.PlaneGeometry(1, 1).rotateX(-pi / 2), pi2 = new T.InstancedMesh(pg, pmtl, pool.length)
   for (let i = 0; i < pool.length; i++) {
     const e = pool[i].elements
@@ -351,7 +356,7 @@ export function street(scene, city, blocked, onRoad, level) {
   }
   pi2.instanceMatrix.needsUpdate = true
   pi2.frustumCulled = false; pi2.renderOrder = 3; scene.add(pi2)
-  return { pools: pi2, updateWires, count: { фонари: L1.length + L2.length, столбы: pole.length, скутеры: park.length } }
+  return { pools: pi2, lamps: [L1, L2, L3, L4], updateWires, count: { фонари: L1.length + L2.length + L3.length + L4.length, столбы: pole.length, скутеры: park.length } }
 }
 
 // ── Прохожие: индексированная геометрия + запись матриц без аллокаций ──

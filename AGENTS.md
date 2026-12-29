@@ -59,3 +59,4 @@ node tools/perf.mjs [папка] [1]  # загрузка, кадры и проф
 - Vercel, проект `chiangmai-3d`: https://chiangmai-3d.vercel.app, поддомен `chiangmai.lapinalex.ru` (DNS в Cloudflare).
 - Выкладка только после «да» владельца: `vercel deploy --cwd web --project chiangmai-3d --prod --yes --scope <команда>`. Без `--project` CLI по имени папки может попасть в чужой проект `web`.
 - После выкладки: `CM_TEMP=… node tools/live.mjs <адрес> [снимок.jpg]`.
+- Ночь, фонари, карточки, Новый год и телефон: `CM_TEMP=… node tools/night.mjs [адрес]`.

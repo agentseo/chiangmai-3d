@@ -106,8 +106,8 @@ export function wallMaterial(tex) {
  rm=abs(layer-11.)<.5?0.:g*(1.-smoothstep(45.,85.,distance(cameraPosition,vWp)));
  if(rm>.01)fx.rgb=mix(fx.rgb,room(vCell.xy,layer>1.5&&layer<2.5||layer>18.5?2.:layer>.5&&layer<1.5?1.:0.,seed),rm*.88);
  diffuseColor.rgb=mix(fx.rgb,fx.rgb*vColor.rgb*1.12,p);
- float h=hs(cl+seed*17.3);float shop=(1.-up)*step(.45,hs(vec2(seed,3.)));
- lit=g*max(step(1.-.34*night,h),shop)*night;fx.a=g;`,
+ float h=hs(cl+seed*17.3);float shop=(1.-up)*step(.45+.4*late,hs(vec2(seed,3.)));
+ lit=g*max(step(1.-.34*night*(1.-.72*late),h),shop)*night;fx.a=g;`,
       roughnessmap_fragment: '#include <roughnessmap_fragment>\n roughnessFactor=mix(.92,.12,fx.a);diffuseColor.rgb*=1.-.14*wet;',
       metalnessmap_fragment: '#include <metalnessmap_fragment>\n metalnessFactor=fx.a*.35;',
       emissivemap_fragment: `#include <emissivemap_fragment>

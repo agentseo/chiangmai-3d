@@ -31,6 +31,7 @@ export function sky(renderer, scene, hdr, hu = 0.609619) {
   const C = (a) => new T.Color(...a), mix = (stops, x) => { let i = 0; while (i < stops.length - 2 && x > stops[i + 1][0]) i++; const [a, p] = stops[i], [b, q] = stops[i + 1]; return C(p).lerp(C(q), T.MathUtils.clamp((x - a) / (b - a), 0, 1)) }
   const state = { night: 0, day: 1, dir: new T.Vector3(), w: { cloud: 0, dark: 0, fog: 0.0001, smoke: 0 } }; let amb = 1
   state.set = (hour) => {
+    { const h = (hour + 12) % 24; U.late.value = state.party ? 0 : sm(h, 10, 12) * (1 - sm(h, 16, 17.5)) }
     const s = sunAt(hour), y = s.y, nt = 1 - sm(y, -0.16, 0.035), w = state.w; state.night = nt; U.night.value = Math.max(1 - sm(y, -0.09, 0.075), sm(w.dark, 0.25, 0.8) * 0.4)
     u.sun.value.copy(s); u.nt.value = nt; u.wh.value = sm(y, -0.13, -0.01) * (1 - sm(y, 0.2, 0.42)) * (1 - w.cloud * 0.9) * (1 - w.smoke * 0.75)
     u.zen.value.copy(mix([[-0.25, [0.004, 0.007, 0.02]], [-0.08, [0.03, 0.05, 0.14]], [0.05, [0.12, 0.22, 0.45]], [0.4, [0.1, 0.27, 0.62]]], y)); u.hor.value.copy(mix([[-0.25, [0.03, 0.024, 0.03]], [-0.08, [0.2, 0.11, 0.1]], [0.05, [0.95, 0.55, 0.32]], [0.4, [0.62, 0.74, 0.86]]], y))

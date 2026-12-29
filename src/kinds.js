@@ -1,0 +1,37 @@
+// Тип заведения для карточки: у вывесок нет описаний, но категория Overture известна. Первое совпадение по порядку.
+const K = [
+  [/worship|religious/, 'Place of worship', 'ศาสนสถาน', 'Храм или религиозная община'],
+  [/dental/, 'Dental clinic', 'คลินิกทันตกรรม', 'Стоматология'],
+  [/animal_or_pet|pet_store|dog_park/, 'Everything for pets', 'สัตว์เลี้ยง', 'Всё для животных'],
+  [/hospital|clinic|health|medical|medicine|surgery|care_facility|diagnostics|emergency|womens_care/, 'Clinic or medical centre', 'คลินิกหรือศูนย์การแพทย์', 'Клиника или медцентр'],
+  [/pharmacy/, 'Pharmacy', 'ร้านขายยา', 'Аптека'],
+  [/coffee_shop|^cafe$/, 'Coffee shop', 'ร้านกาแฟ', 'Кофейня'],
+  [/juice|non_alcoholic/, 'Drinks and juices', 'ร้านเครื่องดื่ม', 'Напитки и соки'],
+  [/^bar$|lounge|alcoholic|brewery|winery|nightlife/, 'Bar', 'บาร์', 'Бар'],
+  [/dance_club/, 'Night club', 'ไนต์คลับ', 'Ночной клуб'],
+  [/music_venue/, 'Live music', 'ดนตรีสด', 'Живая музыка'],
+  [/restaurant|eatery|food_court|food_truck|food_and_drink$|food_service/, 'Restaurant or food stall', 'ร้านอาหาร', 'Ресторан или закусочная'],
+  [/hotel|lodging|resort|^inn$|bed_and_breakfast|campground/, 'Place to stay', 'ที่พัก', 'Отель или гостевой дом'],
+  [/beauty|wellness|massage|personal_care/, 'Beauty, massage or spa', 'ความงาม นวด หรือสปา', 'Красота, массаж или спа'],
+  [/convenience/, 'Convenience store', 'ร้านสะดวกซื้อ', 'Магазин у дома'],
+  [/market/, 'Market', 'ตลาด', 'Рынок'],
+  [/shopping_mall|department_store|superstore/, 'Shopping centre', 'ศูนย์การค้า', 'Торговый центр'],
+  [/fashion/, 'Clothes and accessories', 'ร้านเสื้อผ้าและเครื่องประดับ', 'Одежда и аксессуары'],
+  [/laundry/, 'Laundry', 'ร้านซักรีด', 'Прачечная'],
+  [/automotive|auto_dealer|vehicle|taxi/, 'Cars and motorbikes', 'รถยนต์และมอเตอร์ไซค์', 'Машины и мотоциклы'],
+  [/gas_station|fueling/, 'Petrol station', 'ปั๊มน้ำมัน', 'Заправка'],
+  [/bank|financial|^atm$/, 'Bank or finance', 'ธนาคารหรือการเงิน', 'Банк или финансы'],
+  [/school|education|learning|college|campus|tutoring/, 'School or courses', 'สถานศึกษา', 'Учёба или курсы'],
+  [/^gym$|fitness|sport|skat|swimming|golf|recreation/, 'Sport', 'กีฬาและฟิตเนส', 'Спорт'],
+  [/travel|transportation|transit|train_station|airport/, 'Travel and transport', 'การเดินทางและขนส่ง', 'Поездки и транспорт'],
+  [/museum|gallery|theat|arts_and|cultural|cinema|movie|street_art|arcade|amusement/, 'Culture and leisure', 'ศิลปะและความบันเทิง', 'Культура и отдых'],
+  [/library/, 'Library', 'ห้องสมุด', 'Библиотека'],
+  [/^park$|national_park|waterfall|mountain|lake|river|zoo|playground/, 'Nature or park', 'ธรรมชาติหรือสวนสาธารณะ', 'Природа или парк'],
+  [/government|police|military|embassy|courthouse|fire_station/, 'Government office', 'หน่วยงานราชการ', 'Государственное учреждение'],
+  [/event/, 'Events', 'สถานที่จัดงาน', 'Мероприятия'],
+  [/store$|shopping|wholesaler/, 'Shop', 'ร้านค้า', 'Магазин'],
+  [/service$|office|firm|manufacturer|supplier|rental/, 'Services', 'บริการ', 'Услуги'],
+]
+// В web/kinds.txt по одному знаку на вывеску (собирает tools/kinds.mjs): '0' — тип неизвестен, дальше номер в списке
+export const codeOf = (c) => String.fromCharCode(48 + (c ? K.findIndex((q) => q[0].test(c)) + 1 : 0))
+export const kindName = (ch, i) => K[(ch?.charCodeAt(0) || 48) - 49]?.[1 + i] || ''

@@ -142,12 +142,13 @@ export function swapLod(nearM, farM, limit) {
   swaps.push([nearM, farM, s, limit])
 }
 // Общие для всех материалов значения: ночь 0..1, время в секундах.
-export const U = { night: { value: 0 }, time: { value: 0 }, wet: { value: 0 }, rain: { value: 0 }, sat: { value: null }, box: { value: new T.Vector4() } }
+// late: глубокая ночь, 0 до 22 часов и 1 с полуночи до 4 утра
+export const U = { night: { value: 0 }, late: { value: 0 }, time: { value: 0 }, wet: { value: 0 }, rain: { value: 0 }, sat: { value: null }, box: { value: new T.Vector4() } }
 export function patch(m, key, { uniforms = {}, vert = '', vertex = {}, frag = '', fragment = {} }) {
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { night: U.night, time: U.time, wet: U.wet, rain: U.rain }, uniforms)
+    Object.assign(s.uniforms, { night: U.night, late: U.late, time: U.time, wet: U.wet, rain: U.rain }, uniforms)
     s.vertexShader = 'uniform float time;\n' + vert + '\n' + s.vertexShader
-    s.fragmentShader = 'uniform float night,time,wet,rain;\n' + frag + '\n' + s.fragmentShader
+    s.fragmentShader = 'uniform float night,late,time,wet,rain;\n' + frag + '\n' + s.fragmentShader
     for (const k in vertex) s.vertexShader = s.vertexShader.replace(`#include <${k}>`, vertex[k])
     if (!fragment.roughnessmap_fragment) fragment = { ...fragment, roughnessmap_fragment: '#include <roughnessmap_fragment>\n roughnessFactor*=1.-.4*wet;diffuseColor.rgb*=1.-.2*wet;' }
     for (const k in fragment) s.fragmentShader = s.fragmentShader.replace(`#include <${k}>`, fragment[k])
