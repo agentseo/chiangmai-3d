@@ -76,7 +76,8 @@ export function traffic(scene, city, info, count = 3200) {
       const dx0 = pts[3] - pts[0], dz0 = pts[4] - pts[1], dl0 = Math.hypot(dx0, dz0) || 1
       const ex = pts[lo], ez = pts[lo + 1]
       const E = {
-        pts, ls, m, len: Math.max(0.05, len), hw: wd / 20, n: n0 || 1, k, kind, one: !!one, s, e, cars: [], active: -1,
+        pts, ls, m, len: Math.max(0.05, len), hw: wd / 20, n: n0 || 1, k, kind, one: !!one, s, e, cars: [], active: -1, dead: undefined, nextPlan: null, ahead: false, behind: false, // все поля сразу: иначе движок браузера считает улицы разными и тормозит
+
         // Где начинается и кончается сам проезд: до края перекрёстка с каждой стороны
         in: Math.min(A?.edge || 0, len * 0.45), out: Math.min(B?.edge || 0, len * 0.45), sig: B?.phase || null, halt: (B?.edge || 0) + HALT,
         outX: dx / dl, outZ: dz / dl, inX: dx0 / dl0, inZ: dz0 / dl0,
@@ -105,7 +106,7 @@ export function traffic(scene, city, info, count = 3200) {
     const v = rnd() * sum; let lo = 0, hi = cum.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; cum[m] < v ? (lo = m + 1) : (hi = m) }
     const E = edges[lo], k = pickKind(), K2 = KIND[k]; kindCap[k]++
     tmpC.setHex(K2.c[(rnd() * K2.c.length) | 0])
-    const c = { k, E, s: Math.min(E.len / 2, TURN) + rnd() * Math.max(0, E.len - 2 * TURN), v: 6, idle: 0, next: null, from: null, lane: (rnd() * lanes(E).length) | 0, side: 0, x: 0, y: 0, z: 0, tilt: 0, yaw: 0, len: K2.len, vmax: (k === 'scooter' ? 11 : 9.5) * (0.8 + rnd() * 0.4), cr: tmpC.r, cg: tmpC.g, cb: tmpC.b, r: rnd(), j: 2 }
+    const c = { k, E, s: Math.min(E.len / 2, TURN) + rnd() * Math.max(0, E.len - 2 * TURN), v: 6, idle: 0.001, turn: 0, bent: 0, fromSide: 0.001, old: false, next: null, from: null, lane: (rnd() * lanes(E).length) | 0, side: 0, x: 0, y: 0, z: 0, tilt: 0, yaw: 0, len: K2.len, vmax: (k === 'scooter' ? 11 : 9.5) * (0.8 + rnd() * 0.4), cr: tmpC.r, cg: tmpC.g, cb: tmpC.b, r: rnd(), j: 2 }
     c.side = lanes(E)[c.lane]; addCarToEdge(E, c); cars.push(c)
   }
   const m = painted('car', { paint: true, flood: 0.06, roughness: 0.38, metalness: 0.25 }), mesh = {}
