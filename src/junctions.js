@@ -1,10 +1,13 @@
 // Перекрёстки: одна и та же геометрия для разметки, светофоров и движения. Без графики, работает и в воркере, и в проверках (tools/cross.mjs).
 // Подъезд — кусок улицы от узла до следующего узла. Его край перекрёстка — там, где полотно выходит из-под всех других улиц; отсюда отсчитываются переход, стоп-линия и светофор
 export const ZEBRA = 1, WALK = 3, LINE = ZEBRA + WALK + 1, HALT = LINE + 0.9 // метры за краем: переход, его ширина, стоп-линия, место бампера
-export const PHASE = 20, CLEAR = 4 // секунды зелёного одному направлению и пауза, пока перекрёсток пустеет: настоящих программ светофоров в открытых данных нет
+import { JUNCTIONS } from './signals-list.js'
+// Программа — наше допущение: настоящих программ светофоров в открытых данных нет. Секунды зелёного по классу самой крупной улицы фазы, потом жёлтый и общая красная пауза, пока перекрёсток пустеет
+export const GREEN = [25, 25, 20, 16, 12, 12], YELLOW = 3
 export const armKey = (node, next) => node + '|' + next
-// roads: [класс, полуширина, точки в дециметрах, высоты или null, одностороннее, полос, полуширина по точкам или null]; signals: пары в дециметрах
-export function junctions(roads, signals) {
+// roads: [класс, полуширина, точки в дециметрах, высоты или null, одностороннее, полос, полуширина по точкам или null, полос по ходу линии, если стороны неравны]; signals: пары в дециметрах
+export function junctions(roads, points) {
+  const signals = [...points, ...JUNCTIONS.flatMap((j) => j.nodes.flatMap((v) => [v[0] * 10, v[1] * 10]))]
   const S = 40, grid = new Map(), arms = new Map(), list = [], cells = (x0, z0, x1, z1, f) => { for (let i = Math.floor(x0 / S); i <= Math.floor(x1 / S); i++) for (let j = Math.floor(z0 / S); j <= Math.floor(z1 / S); j++) f(i * 4096 + j) }
   for (const [k, , p] of roads) if (k <= 6) for (let i = 0, n = p.length >> 1; i < n; i++) { const q = p[i * 2] + ',' + p[i * 2 + 1]; arms.set(q, (arms.get(q) || 0) + (i && i < n - 1 ? 2 : 1)) }
   roads.forEach(([k, hw0, p, y, , , W], id) => { if (k > 6) return; for (let i = 1, n = p.length >> 1; i < n; i++) { const ha = W ? W[i - 1] : hw0, hb = W ? W[i] : hw0, hw = Math.max(ha, hb, hw0), s = { id, i, k, hw, hw0, ha, hb, ax: p[i * 2 - 2] / 10, az: p[i * 2 - 1] / 10, bx: p[i * 2] / 10, bz: p[i * 2 + 1] / 10, y: y ? (y[i] + y[i - 1]) / 20 : 0 }; s.l = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1e-3; cells(Math.min(s.ax, s.bx) - hw, Math.min(s.az, s.bz) - hw, Math.max(s.ax, s.bx) + hw, Math.max(s.az, s.bz) + hw, (c) => (grid.get(c) || grid.set(c, []).get(c)).push(s)) } })
@@ -13,7 +16,7 @@ export function junctions(roads, signals) {
   // Где соседи сузили улицу, держим обычную ширину: переходы и столбы встают с запасом
   const under = (x, z, y, own, top, pad = 0) => at(x, z).some((s) => { if (s.k > top || own(s) || Math.abs(s.y - y) > 1.5) return false; const dx = (s.bx - s.ax) / s.l, dz = (s.bz - s.az) / s.l, u = (x - s.ax) * dx + (z - s.az) * dz; return u > -pad && u < s.l + pad && Math.abs((x - s.ax) * dz - (z - s.az) * dx) < Math.max(s.hw0, s.ha + (s.hb - s.ha) * Math.max(0, Math.min(1, u / s.l))) + pad })
   const stop = new Map()
-  roads.forEach(([k, hw0, p, y, one, n, W], id) => {
+  roads.forEach(([k, hw0, p, y, one, n, W, nf], id) => {
     if (k > 5) return; const m = p.length >> 1, cut = []; for (let i = 0; i < m; i++) if (!i || i === m - 1 || arms.get(p[i * 2] + ',' + p[i * 2 + 1]) > 2) cut.push(i)
     for (let c = 1; c < cut.length; c++) for (const d of [1, -1]) {
       const a = cut[d > 0 ? c - 1 : c], b = cut[d > 0 ? c : c - 1], node = p[a * 2] + ',' + p[a * 2 + 1]; if ((arms.get(node) || 0) < 2) continue // два куска одной улицы встык — тоже узел: стоп-линия может уйти на второй
@@ -21,7 +24,7 @@ export function junctions(roads, signals) {
       const len = ls.at(-1), lo = Math.min(a, b), hi = Math.max(a, b), own = (s) => s.id === id && s.i > lo && s.i <= hi, spot = (s, t) => { let i = 1; while (i < q.length - 1 && ls[i] < s) i++; const l = ls[i] - ls[i - 1] || 1, dx = (q[i][0] - q[i - 1][0]) / l, dz = (q[i][1] - q[i - 1][1]) / l, r = s - ls[i - 1]; return [q[i - 1][0] + dx * r + dz * t, q[i - 1][1] + dz * r - dx * t, q[i - 1][2] + ((q[i][2] - q[i - 1][2]) * r) / l, dx, dz] }
       const half = (s) => { if (!W) return hw0; let i = 1; while (i < q.length - 1 && ls[i] < s) i++; return hs[i - 1] + (hs[i] - hs[i - 1]) * Math.max(0, Math.min(1, (s - ls[i - 1]) / (ls[i] - ls[i - 1] || 1))) }
       let edge = 0, open = false; const top = Math.min(44, len - 0.4); for (let s = 0.25, free = 0; s < top && free < 5; s += 0.5) { let hit = false; const hw = half(s); for (let e = -1; e <= 1 && !hit; e += 0.25) { const v = spot(s, e * (hw - 0.25)); hit = under(v[0], v[1], v[2], own, 5) } if (hit) (edge = s + 0.25), (free = 0); else free += 0.5; open = free > 4 }
-      const hw = Math.min(half(edge + ZEBRA), half(edge + LINE)), g = spot(0.01, 0), t = spot(Math.min(len, edge + 6), 0), A = { key: armKey(node, p[(a + d) * 2] + ',' + p[(a + d) * 2 + 1]), node, far: p[b * 2] + ',' + p[b * 2 + 1], k, hw, len, edge: open ? edge : Math.min(edge, len * 0.48), comes: !one || (d > 0 ? one < 0 : one > 0), one: !!one, n, open, dx: t[3], dz: t[4], x: g[0], z: g[1], flat: Math.abs(g[2]) < 0.05 && Math.abs(t[2]) < 0.3, spot, own }
+      const hw = Math.min(half(edge + ZEBRA), half(edge + LINE)), g = spot(0.01, 0), t = spot(Math.min(len, edge + 6), 0), A = { key: armKey(node, p[(a + d) * 2] + ',' + p[(a + d) * 2 + 1]), node, far: p[b * 2] + ',' + p[b * 2 + 1], k, hw, len, edge: open ? edge : Math.min(edge, len * 0.48), comes: !one || (d > 0 ? one < 0 : one > 0), one: !!one, n, ni: one ? n || 1 : nf ? (d > 0 ? n - nf : nf) : Math.max(1, n >> 1), no: one ? n || 1 : nf ? (d > 0 ? nf : n - nf) : Math.max(1, n >> 1), open, dx: t[3], dz: t[4], x: g[0], z: g[1], flat: Math.abs(g[2]) < 0.05 && Math.abs(t[2]) < 0.3, spot, own }
       list.push(A); stop.set(A.key, { edge: A.edge, sig: 0, line: 0 })
     }
   })
@@ -38,16 +41,38 @@ export function junctions(roads, signals) {
     // Въезд слишком короткий, чтобы встать перед ним: узел за ним тоже часть перекрёстка, стоп-линия уходит дальше
     for (let go = true; go; ) { go = false; for (const a of outer()) if (a.comes && !fits(a) && !mine.has(a.far)) { const f = nodes.get(a.far); if (!f || Math.hypot(f[0].x - mx, f[0].z - mz) > 110) continue; const o = owner.get(a.far); if (o && o !== set) { gone.add(o); for (const q of o) mine.add(q.node), owner.set(q.node, set) } mine.add(a.far); owner.set(a.far, set); go = true } }
     const all = outer().filter(fits), go = all.filter((a) => a.comes); if (go.length < 2) continue
-    // Направления, откуда едут: близкие по углу подъезды (две проезжие части одной улицы) получают зелёный вместе
-    const phases = []; for (const a of go.sort((p, q) => Math.atan2(p.dx, p.dz) - Math.atan2(q.dx, q.dz))) { const f = phases.find((g) => g.every((b) => b.dx * a.dx + b.dz * a.dz > 0.7)); f ? f.push(a) : phases.push([a]) } if (phases.length < 2) continue
-    const shift = Math.abs(Math.round(set[0].x * 7 + set[0].z * 13)) % 80, group = { x: set.reduce((s, q) => s + q.x, 0) / set.length, z: set.reduce((s, q) => s + q.z, 0) / set.length, n: phases.length, shift, arms: go, mine, outer: outer() }, clear = Math.min(10, CLEAR + 0.08 * Math.max(...go.map((a) => Math.hypot(a.x - mx, a.z - mz)))); groups.push(group)
+    // Вместе едут только подъезды одного направления из разных узлов, если их пути через перекрёсток нигде не сходятся. Встречные — по очереди
+    const exits = outer().filter((a) => !a.one || !a.comes), ways = new Map(go.map((a) => [a, paths(a, exits)])), phases = []; for (const a of go.sort((p, q) => Math.atan2(p.dx, p.dz) - Math.atan2(q.dx, q.dz))) { const f = phases.find((g) => g.every((b) => b.node !== a.node && b.dx * a.dx + b.dz * a.dz > 0.85 && !meet(ways.get(a), ways.get(b)))); f ? f.push(a) : phases.push([a]) } if (phases.length < 2) continue
+    const pause = Math.min(7, 1 + 0.08 * Math.max(...go.map((a) => Math.hypot(a.x - mx, a.z - mz)))), secs = phases.map((f) => GREEN[Math.min(...f.map((a) => a.k))]), cycle = secs.reduce((s, v) => s + v + YELLOW + pause, 0), shift = Math.abs(Math.round(set[0].x * 7 + set[0].z * 13)) % Math.round(cycle), group = { x: set.reduce((s, q) => s + q.x, 0) / set.length, z: set.reduce((s, q) => s + q.z, 0) / set.length, n: phases.length, cycle, shift, arms: go, mine, outer: outer() }; groups.push(group)
     for (const a of all) Object.assign(stop.get(a.key), { sig: 1, line: a.comes ? 1 : 0 })
-    phases.forEach((f, i) => f.forEach((a) => { const w = { i, n: phases.length, shift, clear }; stop.get(a.key).phase = w; a.phase = w
+    phases.forEach((f, i) => f.forEach((a) => { const w = { i, cycle, shift, at: secs.slice(0, i).reduce((s, v) => s + v + YELLOW + pause, 0), len: secs[i] }; stop.get(a.key).phase = w; a.phase = w
       // Столб — слева от едущего, у стоп-линии; если там чужое полотно, отходим дальше от перекрёстка
       let best = null; for (let e = 1; e < 9 && !best; e += 0.75) for (let s = a.edge + LINE; s < Math.min(a.len - 1, a.edge + LINE + (e > 4 ? 26 : 14)); s += 1) { const v = a.spot(s, -(a.hw + e)); if (!under(v[0], v[1], v[2], () => false, 6, 0.35)) { best = v; break } } if (best) poles.push({ x: best[0], z: best[1], yaw: Math.atan2(best[3], best[4]), key: a.key, phase: w }) }))
   }
   return { stop, poles, groups, arms: list }
 }
-export const green = (w, t) => { const c = PHASE + w.clear, q = (((t + w.shift) % (c * w.n)) + c * w.n) % (c * w.n); return q >= c * w.i && q < c * w.i + PHASE }
+// Что горит в момент t: 0 — красный, 1 — жёлтый, 2 — зелёный
+// Ровно на границе цикла округление даёт то чуть меньше нуля, то сам cycle: и то и другое — начало фазы
+const phaseAt = (w, t) => { let q = (t + w.shift - w.at) % w.cycle; if (q < 0) q += w.cycle; return q > w.cycle - 1e-6 ? 0 : q }
+export const lightOf = (w, t) => { const q = phaseAt(w, t); return q < w.len ? 2 : q < w.len + YELLOW ? 1 : 0 }
+export const green = (w, t) => lightOf(w, t) === 2
+// Сколько секунд осталось до смены сигнала
+export const leftOf = (w, t) => { const q = phaseAt(w, t); return q < w.len ? w.len - q : q < w.len + YELLOW ? w.len + YELLOW - q : w.cycle - q }
+// ── Пути через перекрёсток ── от въезда ко всем выездам, кроме разворота: налево из левого ряда в левый, направо из правого в правый, прямо — оба края потока
+// Середина левого или правого ряда, как в life.js: ряды считаем от левого по ходу края
+const rowAt = (a, out, left) => (out ? 1 : -1) * a.hw * (a.n < 2 && !a.one ? 0.4 : 1 - (2 * (left ? 0 : (out ? a.no : a.ni) - 1) + 1) / Math.max(1, a.n))
+function paths(a, exits) {
+  const l = [], ix = -a.dx, iz = -a.dz
+  for (const b of exits) {
+    const d = b.dx * ix + b.dz * iz, w = ix * b.dz - iz * b.dx; if (b === a || d < -0.7) continue
+    for (const left of d > 0.8 ? [true, false] : [w < 0]) {
+      const p = a.spot(a.edge, rowAt(a, false, left)), e = b.spot(b.edge, rowAt(b, true, left)), ex = e[0] - p[0], ez = e[1] - p[1], u = Math.abs(w) > 0.17 ? (ex * b.dz - ez * b.dx) / w : -1, v = Math.abs(w) > 0.17 ? (ex * iz - ez * ix) / w : 1, bent = u > 0 && u < 60 && v < 0, cx = bent ? p[0] + ix * u : (p[0] + e[0]) / 2, cz = bent ? p[1] + iz * u : (p[1] + e[1]) / 2, line = []
+      const m = Math.max(20, Math.ceil(Math.hypot(cx - p[0], cz - p[1]) + Math.hypot(e[0] - cx, e[1] - cz))); for (let i = 0; i <= m; i++) { const k = i / m, s = 1 - k; line.push([s * s * p[0] + 2 * s * k * cx + k * k * e[0], s * s * p[1] + 2 * s * k * cz + k * k * e[1]]) }
+      l.push(line)
+    }
+  }
+  return l
+}
+const meet = (A, B) => A.some((p) => B.some((q) => p.some((u) => q.some((v) => Math.hypot(u[0] - v[0], u[1] - v[1]) < 1.9))))
 // Дорога с карты в вид, понятный junctions()
-export const plain = (roads) => roads.map(([k, wd, , , p, one, n, y, W]) => [k, wd / 20, p, y || null, one, n, W ? W.map((v) => v / 20) : null])
+export const plain = (roads) => roads.map(([k, wd, , , p, one, n, y, W, nf]) => [k, wd / 20, p, y || null, one, n, W ? W.map((v) => v / 20) : null, nf || 0])

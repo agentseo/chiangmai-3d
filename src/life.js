@@ -2,7 +2,7 @@ import * as T from 'three'
 import { merge, brick, glow, dice, lod, mat4, writeMat4, sphereInFrustum, patch, U, NOISE, pi, lathe, painted, live, freeze } from './util.js'
 import { walker } from './body.js'
 import { pairs, big } from './city.js'
-import { junctions, plain, green, armKey, HALT } from './junctions.js'
+import { junctions, plain, lightOf, leftOf, armKey, HALT } from './junctions.js'
 const PAINT = 0xffffff, GLASS = 0x0c1420, RUBBER = 0x0a0c10, CHROME = 0x8f9aa8, HEAD = glow(0xfff0cf, 3.6), TAIL = glow(0xff1a10, 2.6)
 // Кузова: профиль сбоку, протянутый на ширину (приём hull из прежнего проекта автора).
 function hull(profile, half, c, tuck = () => 1) {
@@ -54,6 +54,12 @@ function writeCarMat(arr, o, x, y, z, yaw, tilt) {
 }
 
 // Сеть улиц: активные рёбра, сортировка вставками, отсечение по пирамиде камеры, 3 уровня LOD
+// Цифры отсчёта на светофоре одной картинкой. В проверках страницы нет, там картинка не нужна
+const figures = () => {
+  if (typeof document === 'undefined') return new T.Texture()
+  const sheet = document.createElement('canvas'); sheet.width = 640; sheet.height = 96; const g = sheet.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 640, 96); g.fillStyle = '#fff'; g.font = '700 92px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; for (let i = 0; i < 10; i++) g.fillText(i, i * 64 + 32, 52)
+  const x = new T.CanvasTexture(sheet); x.generateMipmaps = false; x.minFilter = T.LinearFilter; return x // без уменьшенных копий: на стыке двух цифр они дают серую полосу
+}
 const TURN = 3.1 // метров от конца тупика до точки разворота; столько же держит свободным tools/clear.mjs
 export function traffic(scene, city, info, count = 3200) {
   const edges = [], from = new Map(), W = [5, 6, 4.5, 2.4, 0.5, 0.6], K = (x, z) => x + ',' + z
@@ -106,7 +112,7 @@ export function traffic(scene, city, info, count = 3200) {
     const v = rnd() * sum; let lo = 0, hi = cum.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; cum[m] < v ? (lo = m + 1) : (hi = m) }
     const E = edges[lo], k = pickKind(), K2 = KIND[k]; kindCap[k]++
     tmpC.setHex(K2.c[(rnd() * K2.c.length) | 0])
-    const c = { k, E, s: Math.min(E.len / 2, TURN) + rnd() * Math.max(0, E.len - 2 * TURN), v: 6, idle: 0.001, turn: 0, bent: 0, fromSide: 0.001, old: false, next: null, from: null, lane: (rnd() * lanes(E).length) | 0, side: 0, x: 0, y: 0, z: 0, tilt: 0, yaw: 0, len: K2.len, vmax: (k === 'scooter' ? 11 : 9.5) * (0.8 + rnd() * 0.4), cr: tmpC.r, cg: tmpC.g, cb: tmpC.b, r: rnd(), j: 2 }
+    const c = { k, E, s: Math.min(E.len / 2, TURN) + rnd() * Math.max(0, E.len - 2 * TURN), v: 6, idle: 0.001, turn: 0, bent: 0, fromSide: 0.001, old: false, next: null, from: null, lane: (rnd() * lanes(E).length) | 0, side: 0, x: 0, y: 0, z: 0, tilt: 0, yaw: 0, len: K2.len, go: false, vmax: (k === 'scooter' ? 11 : 9.5) * (0.8 + rnd() * 0.4), cr: tmpC.r, cg: tmpC.g, cb: tmpC.b, r: rnd(), j: 2 }
     c.side = lanes(E)[c.lane]; addCarToEdge(E, c); cars.push(c)
   }
   const m = painted('car', { paint: true, flood: 0.06, roughness: 0.38, metalness: 0.25 }), mesh = {}
@@ -142,6 +148,10 @@ export function traffic(scene, city, info, count = 3200) {
   const goal = (c) => { const l = lanes(c.next); return l[c.turn < 0 ? 0 : c.turn > 0 ? l.length - 1 : Math.min(c.lane, l.length - 1)] }
   // Куда свернёт машина, решаем заранее: она успевает занять нужный ряд
   const plan = (c) => { const E = c.E, n = nextEdge(E); c.next = n; c.turn = 0; if (!n) return; const d = n.inX * E.outX + n.inZ * E.outZ, w = E.outX * n.inZ - E.outZ * n.inX; if (d < 0.8) c.turn = w < 0 ? -1 : 1; if (n.e !== E.s) { const m = lanes(E).length; if (c.turn < 0) c.lane = 0; else if (c.turn > 0) c.lane = m - 1 } }
+  // Последняя машина в том ряду следующей улицы, куда едет эта
+  const tail = (c) => { const l = c.next.cars, g = goal(c); for (let j = l.length - 1; j >= 0 && j > l.length - 9; j--) if (l[j] !== c && Math.abs(l[j].side - g) * c.next.hw < 1.9) return l[j]; return null }
+  // Встанет ли машина целиком за перекрёстком — вместе с теми, кто уже проехал стоп-линию перед ней
+  const room = (c, l, i, line) => { let need = c.next.in + c.len + 1, more = false; for (let j = i - 1; j >= 0; j--) { const o = l[j]; if (o.s > line && o.next === c.next && Math.abs(o.side - c.side) * c.E.hw < 1.9) (need += o.len + 1), (more = true) } const o = tail(c); return o ? o.s - o.len * 0.5 + o.v * 1.5 > need : !more || !c.next.sig || c.next.len - c.next.halt > need }
   const step = (dt, t) => {
     for (let ei = 0; ei < activeEdges.length; ei++) {
       const E = activeEdges[ei], l = E.cars, len = l.length
@@ -153,7 +163,7 @@ export function traffic(scene, city, info, count = 3200) {
           l[j + 1] = cur
         }
       }
-      const stop = E.sig && !green(E.sig, t), elen = E.len, hw = E.hw, slowK = E.k > 3 ? 0.55 : 1
+      const light = E.sig ? lightOf(E.sig, t) : 2, stop = light < 2, left = light === 1 ? leftOf(E.sig, t) : 0, elen = E.len, hw = E.hw, slowK = E.k > 3 ? 0.55 : 1
       for (let i = 0; i < len; i++) {
         const c = l[i]; let gap = 1e9
         const isSc = c.k === 'scooter'
@@ -162,8 +172,14 @@ export function traffic(scene, city, info, count = 3200) {
           if (Math.abs(o.side - c.side) * hw < (isSc || o.k === 'scooter' ? 0.9 : 1.9)) { gap = o.s - c.s - (o.len + c.len) * 0.5 - 1; break }
         }
         // Первый в ряду смотрит, есть ли место за перекрёстком
-        if (gap > 1e8 && c.next && elen - c.s < 40 && c.idle < 8) { const o = c.next.cars[c.next.cars.length - 1]; if (o && o !== c && Math.abs(o.side - goal(c)) * c.next.hw < 1.9) gap = elen - c.s + o.s - (o.len + c.len) * 0.5 - 1 }
-        const line = elen - E.halt - c.len * 0.5; if (stop && c.s < line + 1.5) gap = Math.min(gap, Math.max(0, line - c.s))
+        if (gap > 1e8 && c.next && elen - c.s < 40 && c.idle < 8 && !c.go) { const o = tail(c); if (o) gap = elen - c.s + o.s - (o.len + c.len) * 0.5 - 1 }
+        if (E.sig) {
+          const d = elen - E.halt - c.len * 0.5 - c.s, late = c.v * c.v > 6 * d // late — спокойно уже не остановиться
+          if (d > -0.05) {
+            // На жёлтый проезжает тот, кто уже не остановится, но до красного линию минует, и никто ему не мешает. На зелёный не выезжаем, если за перекрёстком нет места: иначе встанем на переходе
+            if (stop ? !(light === 1 && late && c.v * left > d + 2 && gap > d + 2) : d < 40 && c.next && !late && !c.go && (c.idle < 8 || !(c.go = true)) && !room(c, l, i, elen - E.halt - c.len * 0.5)) gap = Math.min(gap, Math.max(0, d))
+          } else if (light === 0 && c.v < 1.5 && c.s + c.len * 0.5 < elen - E.out) gap = 0 // застряла за линией до красного: на перекрёсток уже не выезжает
+        }
         if (!c.next && elen - c.s < 60) plan(c)
         let want = c.vmax * slowK
         if (dead(E)) { if (c.s > elen - 10) want = Math.min(want, 2.5) } else if (c.next && elen - c.s < E.out + 8) want = Math.min(want, c.turn ? 4.5 : 8)
@@ -178,7 +194,7 @@ export function traffic(scene, city, info, count = 3200) {
       if (c.s >= endOf(c)) {
         if (!c.next) plan(c); const E = c.E, n = c.next || edges[(rnd() * edges.length) | 0], back = n.e === E.s && n.s === E.e
         remCarFromEdge(E, c)
-        c.s = n.e === E.s && n.s === E.e ? Math.min(Math.max(0, E.len - c.s), n.len * 0.9) : dead(E) ? Math.min(TURN, n.len / 2) : Math.min(c.s - E.len, n.len * 0.9); c.E = n
+        c.s = n.e === E.s && n.s === E.e ? Math.min(Math.max(0, E.len - c.s), n.len * 0.9) : dead(E) ? Math.min(TURN, n.len / 2) : Math.min(c.s - E.len, n.len * 0.9); c.E = n; c.go = false
         // Поворот налево — в крайний левый ряд, направо — в крайний правый, прямо — в свой
         const ls = lanes(n), side = c.turn; c.lane = back || !c.next ? Math.min(c.lane, ls.length - 1) : side < 0 ? 0 : side > 0 ? ls.length - 1 : Math.min(c.lane, ls.length - 1)
         if (c.next && !back && !dead(E)) { c.from = E; c.fromSide = c.side; c.bent = side; c.side = ls[c.lane] } else c.from = null; c.next = null; c.turn = 0
@@ -212,14 +228,18 @@ export function traffic(scene, city, info, count = 3200) {
     c.yaw += d * (snap || far ? 1 : Math.min(1, dt * 5))
   }
   // Светофоры
-  const poles = [], heads = []
-  for (const q of cross.poles) { poles.push([mat4(q.x, 0, q.z, q.yaw)]); heads.push({ sig: q.phase, x: q.x + Math.sin(q.yaw) * 0.25, z: q.z + Math.cos(q.yaw) * 0.25 }) }
+  const poles = [], heads = [], LAMP = [[4, 0.15, 0.08], [4, 2, 0.1], [0.1, 3, 0.9]]
+  for (const q of cross.poles) { poles.push([mat4(q.x, 0, q.z, q.yaw)]); heads.push({ sig: q.phase, yaw: q.yaw, x: q.x + Math.sin(q.yaw) * 0.25, z: q.z + Math.cos(q.yaw) * 0.25 }) }
   const pm = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })
-  lod(scene, 'signal', pm, poles, [[600, merge([{ geo: new T.CylinderGeometry(0.08, 0.1, 3.6, 8), y: 1.8, c: 0x3a3f44 }, brick(0, 4.1, 0, 0.42, 1.25, 0.3, 0x14161a), brick(0, 0.4, 0, 0.3, 0.8, 0.3, 0xd8a820)])]], { shadow: 1 })
+  lod(scene, 'signal', pm, poles, [[600, merge([{ geo: new T.CylinderGeometry(0.08, 0.1, 3.6, 8), y: 1.8, c: 0x3a3f44 }, brick(0, 4.1, 0, 0.42, 1.25, 0.3, 0x14161a), brick(0, 5.02, 0, 0.72, 0.56, 0.24, 0x14161a), brick(0, 0.4, 0, 0.3, 0.8, 0.3, 0xd8a820)])]], { shadow: 1 })
   const hm = new T.InstancedMesh(new T.SphereGeometry(0.17, 6, 4), new T.MeshBasicMaterial({ toneMapped: false }), heads.length)
   hm.frustumCulled = false; hm.instanceColor = new T.InstancedBufferAttribute(new Float32Array(heads.length * 3), 3)
   heads.forEach((h, i) => { writeMat4(hm.instanceMatrix.array, i * 16, h.x, 4.1, h.z, 0, 1); hm.instanceColor.array[i * 3] = 4 })
   scene.add(live(hm))
+  // Отсчёт секунд над сигналом: две цифры из общей картинки. На жёлтый табло пустое
+  const digits = figures(), board = new T.PlaneGeometry(0.62, 0.46), num = new T.InstancedBufferAttribute(new Float32Array(heads.length), 1).setUsage(T.DynamicDrawUsage); board.setAttribute('num', num)
+  const dm = new T.InstancedMesh(board, patch(new T.MeshBasicMaterial({ toneMapped: false }), 'count', { uniforms: { digits: { value: digits } }, vert: 'attribute float num;varying float vN;varying vec2 vQ;', vertex: { begin_vertex: '#include <begin_vertex>\n vN=num;vQ=uv;' }, frag: 'uniform sampler2D digits;varying float vN;varying vec2 vQ;', fragment: { color_fragment: '#include <color_fragment>\n {float n=floor(vN+.5),r=step(.5,vQ.x),d=r>.5?mod(n,10.):floor(n/10.);float on=r<.5&&n<10.?0.:texture2D(digits,vec2((d+clamp(fract(vQ.x*2.),.02,.98))/10.,vQ.y)).r;diffuseColor.rgb=mix(vec3(.012),diffuseColor.rgb,on);}' } }), heads.length)
+  dm.name = 'count'; dm.frustumCulled = false; dm.count = 0; dm.instanceColor = new T.InstancedBufferAttribute(new Float32Array(heads.length * 3), 3); scene.add(live(dm))
   let last = -9
   for (let i = 0; i < 160; i++) step(0.35, 4 + i * 0.35)
   for (let i = 0; i < cars.length; i++) pos(cars[i], 1, true)
@@ -266,15 +286,14 @@ export function traffic(scene, city, info, count = 3200) {
         }
       }
       if (heads.length && t - last > 0.4) {
-        last = t
+        last = t; let shown = 0
         const ma = hm.instanceMatrix.array, ca = hm.instanceColor.array
         for (let i = 0; i < heads.length; i++) {
-          const g = green(heads[i].sig, t + 60)
-          ma[i * 16 + 13] = g ? 3.72 : 4.48
-          const o3 = i * 3
-          if (g) { ca[o3] = 0.1; ca[o3 + 1] = 3; ca[o3 + 2] = 0.9 }
-          else { ca[o3] = 4; ca[o3 + 1] = 0.15; ca[o3 + 2] = 0.08 }
+          const h = heads[i], g = lightOf(h.sig, t + 60), c = LAMP[g], o3 = i * 3
+          ma[i * 16 + 13] = 4.48 - g * 0.38; ca[o3] = c[0]; ca[o3 + 1] = c[1]; ca[o3 + 2] = c[2]
+          if (g !== 1 && Math.hypot(h.x - ex, h.z - ez) < 180) { writeMat4(dm.instanceMatrix.array, shown * 16, h.x + Math.sin(h.yaw) * -0.12, 5.02, h.z + Math.cos(h.yaw) * -0.12, h.yaw, 1); num.array[shown] = Math.min(99, Math.ceil(leftOf(h.sig, t + 60))); dm.instanceColor.array.set(c, shown * 3); shown++ }
         }
+        dm.count = shown; dm.instanceMatrix.needsUpdate = dm.instanceColor.needsUpdate = num.needsUpdate = true
         hm.instanceColor.needsUpdate = hm.instanceMatrix.needsUpdate = true
       }
     },

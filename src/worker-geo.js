@@ -482,7 +482,7 @@ function buildRoads(msg) {
     rOff[r] = rp; ryOff[r] = ry
     const l = rLen[r], k = rK[r]
     wide[r] = rHasW[r] ? Array.from(rWs.subarray(rw, (rw += l)), (v) => v / 20) : null
-    net.push([k, rWd[r] / 20, rPts.subarray(rp, rp + l * 2), rHasY[r] ? rYs.subarray(ry, ry + l) : null, rOne[r], rN[r], wide[r]])
+    net.push([k, rWd[r] / 20, rPts.subarray(rp, rp + l * 2), rHasY[r] ? rYs.subarray(ry, ry + l) : null, rOne[r], rN[r], wide[r], rNf[r]])
     if (k <= 6) {
       for (let i = 0; i < l; i++) {
         const key = rPts[rp + i * 2] + ',' + rPts[rp + i * 2 + 1]
