@@ -19,7 +19,7 @@ export function sky(renderer, scene, hdr, hu = 0.609619) {
  float az=atan(n.z,n.x)-atan(sun.z,sun.x);float vy=.5+asin(clamp(n.y,-.02,1.))/3.14159265;
  vec2 uv=vec2(hu+az/6.2831853,clamp(1.-(1.-vy)*(1024./532.),.002,.998));
  vec3 h=min(textureLod(hdr,uv,0.).rgb*6.,vec3(mix(2.6,6.,env)));c=mix(c,h*.62*mix(vec3(1.1,.93,.8),vec3(1.1,.98,.78),env),wh);
- if(nt>.01&&n.y>0.){vec2 g=vec2(atan(n.z,n.x)*70.,n.y*95.),i=floor(g);float r=hs(i);vec2 f=fract(g)-.5-(vec2(hs(i+3.),hs(i+7.))-.5)*.7;c+=nt*vec3(.9,.95,1.)*step(.965,r)*smoothstep(.09,.0,length(f))*(.4+3.*fract(r*77.))*smoothstep(.02,.35,n.y)*(1.-cl);}
+ if(nt>.01&&n.y>0.){vec2 g=vec2(atan(n.z,n.x)*70.,n.y*95.),i=floor(g);float r=hs(i);vec2 f=fract(g)-.5-(vec2(hs(i+3.),hs(i+7.))-.5)*.7;c+=nt*vec3(.9,.95,1.)*step(.965,r)*(1.-smoothstep(.0,.09,length(f)))*(.4+3.*fract(r*77.))*smoothstep(.02,.35,n.y)*(1.-cl);}
  c+=disc*(1.-wh)*(1.-ov)*(1.-mist.x*.92)*vec3(1.,.9,.7)*smoothstep(.99955,.9998,s)*18.*(1.-nt);
  if(ov>.01){vec2 q=n.xz/(n.y+.22);float a=fb(q*.9+time*.006),b=fb(q*2.3-time*.009+a*1.5);vec3 g=gray*(.62+.62*a*.8+.35*b)*(1.+.25*(1.-y))+fl*vec3(.5,.55,.75)*(.35+b);c=mix(c,g,ov*smoothstep(-.02,.04,ov*1.02-(1.-smoothstep(.25,.6,a+ov*.6))*(1.-ov)));}
  c=mix(c,fcol,mist.x*exp(-y*mist.y));
@@ -82,7 +82,7 @@ export function mountains(scene, city) {
     }
   }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals()
-  const m = patch(new T.MeshStandardMaterial({ roughness: 1 }), 'hills', { vert: 'varying vec3 vW;', vertex: { begin_vertex: '#include <begin_vertex>\n vW=position;' }, frag: 'varying vec3 vW;\n' + NOISE, fragment: { color_fragment: `float f=smoothstep(12.,70.,vW.y),n=ns(vW.xz*.02)*.5+ns(vW.xz*.09)*.5;vec3 fo=mix(vec3(.03,.065,.022),vec3(.075,.105,.035),n),ci=mix(vec3(.2,.17,.13),vec3(.09,.12,.05),step(.5,ns(vW.xz*.012)*.6+n*.4));diffuseColor.rgb=mix(ci,fo,f);`, emissivemap_fragment: '{vec2 q=vW.xz/38.;float r=hs(floor(q));totalEmissiveRadiance+=night*(1.-smoothstep(12.,60.,vW.y))*step(.72,r)*smoothstep(.2,.04,length(fract(q)-.5))*vec3(1.,.66,.34)*1.6;}' } })
+  const m = patch(new T.MeshStandardMaterial({ roughness: 1 }), 'hills', { vert: 'varying vec3 vW;', vertex: { begin_vertex: '#include <begin_vertex>\n vW=position;' }, frag: 'varying vec3 vW;\n' + NOISE, fragment: { color_fragment: `float f=smoothstep(12.,70.,vW.y),n=ns(vW.xz*.02)*.5+ns(vW.xz*.09)*.5;vec3 fo=mix(vec3(.03,.065,.022),vec3(.075,.105,.035),n),ci=mix(vec3(.2,.17,.13),vec3(.09,.12,.05),step(.5,ns(vW.xz*.012)*.6+n*.4));diffuseColor.rgb=mix(ci,fo,f);`, emissivemap_fragment: '{vec2 q=vW.xz/38.;float r=hs(floor(q));totalEmissiveRadiance+=night*(1.-smoothstep(12.,60.,vW.y))*step(.72,r)*(1.-smoothstep(.04,.2,length(fract(q)-.5)))*vec3(1.,.66,.34)*1.6;}' } })
   const s = new T.Mesh(g, m); s.name = 'hills'; s.renderOrder = -12; s.matrixAutoUpdate = false; scene.add(s)
   const X = (98.92167 - 98.987) * 111320 * Math.cos(0.32792), Z = -(18.80492 - 18.7883) * 110650, i = Math.round(((X - x0) / (x1 - x0)) * nx), j = Math.round(((Z - z0) / (z1 - z0)) * nz), y = h[j * n1 + i]
   const cone = new T.Mesh(new T.ConeGeometry(12, 34, 8), new T.MeshStandardMaterial({ color: 0xe0a83c, emissive: 0xffb040, emissiveIntensity: 1.2, metalness: 0.4, roughness: 0.4 })); cone.position.set(X, y + 14, Z); cone.updateMatrix(); cone.matrixAutoUpdate = false; scene.add(cone)
