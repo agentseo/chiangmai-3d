@@ -1,7 +1,7 @@
 // Собирает реальные данные в web/city.bin и web/ground.jpg.
 // Метры от центра Старого города, в файле — дециметры целыми числами.
 import fs from 'node:fs'
-import { seen as onPhoto } from './street.mjs'
+import { seen as onPhoto, FOUNTAINS } from './street.mjs'
 import zlib from 'node:zlib'
 import proj4 from 'proj4'
 import sharp from 'sharp'
@@ -319,6 +319,7 @@ for (const e of OSM) if (e.lat) { const x = X(e.lon), z = Z(e.lat); if (x < BOX.
 for (const e of OSM) if (e.tags.amenity === 'fountain' && e.geometry) { const r = xy(e.geometry), [x, z] = centre(r); if (inBox(r)) furn.fountains.push(dm(x), dm(z), dm(Math.max(1, Math.min(8, Math.sqrt(Math.abs(area(r)) / Math.PI))))) }
 for (const f of load('infrastructure')) if (furn[f.class]) { const m = f.g.match(/POINT \(([\d.]+) ([\d.]+)/); const c = m ? [X(+m[1]), Z(+m[2])] : wkt(f.g).polys[0] ? centre(wkt(f.g).polys[0][0]) : null; if (c && (f.class !== 'traffic_signals' || (c[0] >= BOX.x0 && c[0] <= BOX.x1 && c[1] >= BOX.z0 && c[1] <= BOX.z1))) furn[f.class].push(dm(c[0]), dm(c[1])) }
 { const seen = new Set(), l = []; for (const e of OSM) if (e.tags.highway === 'street_lamp' && e.lat) furn.street_lamp.push(dm(X(e.lon)), dm(Z(e.lat))); for (let i = 0; i < furn.street_lamp.length; i += 2) { const [x, z] = furn.street_lamp.slice(i, i + 2), k = Math.round(x / 12) + ':' + Math.round(z / 12); if (!seen.has(k)) (seen.add(k), l.push(x, z)) } furn.street_lamp = l }
+furn.sprays = FOUNTAINS.flatMap(([x, z, k]) => [dm(x), dm(z), k]) // фонтаны во рву с уличных снимков
 // ── Вывески: настоящее заведение -> ближайшая стена, которая смотрит на улицу ──
 const bcell = new Map(); out.forEach((b, i) => { const q = Math.floor(b.cx / 25) + ':' + Math.floor(b.cz / 25); (bcell.get(q) || bcell.set(q, []).get(q)).push(i) })
 const signs = [], SEVEN = /^(7[\s/-]*(eleven|11)|เซเว่น)/i, isSeven = (p) => SEVEN.test(p.nm || ''), spot = (p) => { const m = p.g.match(/POINT \(([\d.]+) ([\d.]+)/); return m && [X(+m[1]), Z(+m[2])] }

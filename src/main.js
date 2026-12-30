@@ -13,6 +13,10 @@ import { temples, solids } from './temples.js'
 import { sky, mountains, trees } from './nature.js'
 import { places } from './places.js'
 import { totems, taken } from './totems.js'
+import { sevens, placeDoors } from './seven.js'
+import { board } from './board.js'
+import { mirror } from './mirror.js'
+import { contacts } from './contact.js'
 import { traffic, street, people, signs, lanterns } from './life.js'
 import { pipeline } from './post.js'
 import { legends } from './legends.js'
@@ -131,7 +135,7 @@ async function start() {
   const moat = city.water.filter((w) => w[0] === 2 || w[0] === 3).map((w) => { const p = pairs(w[1]), xs = p.map((q) => q[0]), zs = p.map((q) => q[1]); return { p, a: Math.min(...xs), b: Math.max(...xs), c: Math.min(...zs), d: Math.max(...zs) } })
   // blocked — куда ничего не ставим (весь участок модели), wall — куда нельзя пройти
   const blocked = (x, z) => !!hit(x, z) || plots.some((q) => x > q[0] && x < q[1] && z > q[2] && z < q[3] && inside(x, z, q[4]))
-  const wall = (x, z, y = 99) => !!hit(x, z, 1, 1.1) || (moat.some((m) => x > m.a && x < m.b && z > m.c && z < m.d && inside(x, z, m.p)) && !level.bridge(x, z, y) && !onRoad(x, z, 0, true))
+  let shield = null; const wall = (x, z, y = 99) => !!hit(x, z, 1, 1.1) || (y < 4 && !!shield?.solid(x, z)) || (moat.some((m) => x > m.a && x < m.b && z > m.c && z < m.d && inside(x, z, m.p)) && !level.bridge(x, z, y) && !onRoad(x, z, 0, true))
   await yieldFrame()
 
   bar(0.55, t('l5'))
@@ -165,7 +169,8 @@ async function start() {
   const cars = traffic(scene, city, info)
   await yieldFrame()
   const folk = people(scene, city, blocked, level)
-  const sg = signs(scene, city.signs, r); detail.boards(sg.all)
+  let doors; const sg = signs(scene, city.signs, r, (boards) => { doors = placeDoors(boards, hit, (x, z) => onRoad(x, z, 0, true)) }); detail.boards(sg.all)
+  const shops7 = sevens(scene, doors, () => tales.sound.on)
   const sl = lanterns(scene)
   await yieldFrame()
 
@@ -203,6 +208,8 @@ async function start() {
   let told = null, storyT = 0; const story = () => { count(); if (!told) return; const [n, x] = TALES[told[0]]; $('#tale b').textContent = (told[1] ? t('newfind') + ' ' + tales.found.size + '/' + tales.total + ': ' : '') + say3(n); $('#tale span').textContent = say3(x); cls.add('tale') }, count = () => { $('#finds').textContent = `${t('finds')} ${tales.found.size}/${tales.total}` }
   const listFinds = () => $('#log ol').replaceChildren(...tales.spots.map((s) => { const [n, x, h] = TALES[s.id], got = tales.found.has(s.id), li = document.createElement('li'), b = document.createElement('button'), i = document.createElement('small'); b.type = 'button'; b.textContent = got ? say3(n) : '???'; i.textContent = say3(got ? x : h); b.append(i); b.classList.toggle('got', got); b.onclick = () => { $('#log').close(); stopTour(); guide.end(); canvas.focus({ preventScroll: true }); const p = tales.view(s); go(p, [s.x, 1.2, s.z]) }; li.append(b); return li }))
   $('#finds').onclick = () => { listFinds(); $('#log').showModal() }; $('#log .close').onclick = () => $('#log').close(); const hear = () => $('#sound').setAttribute('aria-pressed', tales.sound.on); $('#sound').onclick = () => { tales.sound.toggle(); hear() }; hear(); count(); onLang(() => { count(); if (cls.contains('tale')) story(); if ($('#log').open) listFinds() })
+  // ── Доска записок ──
+  const pins = board(scene, { wall, street: (x, z, m) => onRoad(x, z, m, true), ctl, busy: () => plan.open || !!document.querySelector('dialog[open]'), toast }); shield = pins
   // ── Погода ──
   const sky_ = weather(scene, air, level), setWeather = (n, now) => { sky_.set(n, now); for (const b of document.querySelectorAll('[data-weather]')) b.setAttribute('aria-pressed', b.dataset.weather === n); if (now) { air.set(hour); need = 3 } }
   for (const b of document.querySelectorAll('[data-weather]')) { const set = () => { b.title = t(b.dataset.weather); b.setAttribute('aria-label', b.title) }; set(); onLang(set); b.onclick = () => { setWeather(b.dataset.weather); toast(t(b.dataset.weather)) } }
@@ -288,7 +295,7 @@ async function start() {
   function openMap(v, free = false) { if (v === plan.open) return; if (v) { wasLocked = ctl.locked; ctl.paused = true; ctl.stopTour(); ctl.unlock(); pad.x = pad.y = 0; pad.id = null } plan.show(v); cls.toggle('mapped', v); if (!v) { guide.closed(); if (free) wasLocked = false; ctl.paused = false; canvas.focus({ preventScroll: true }); need = 2; if (wasLocked) ctl.lock() } }
   for (const e of document.querySelectorAll('#top,#dock,#card,#marks')) { e.addEventListener('click', (v) => { if (v.detail && v.target.closest('button') && !$('#src').open && !$('#log').open && !plan.open) canvas.focus({ preventScroll: true }) }); e.addEventListener('pointerup', (v) => v.target.type === 'range' && setTimeout(() => canvas.focus({ preventScroll: true }))) }
   $('#mini').onclick = () => openMap(true); $('#map button').onclick = () => openMap(false)
-  addEventListener('keydown', (e) => { if ($('#src').open || $('#log').open || e.ctrlKey || e.altKey || e.metaKey) return; const typed = document.activeElement?.tagName === 'INPUT' && document.activeElement.type === 'search'; const f = document.activeElement, game = plan.open || ctl.locked || !f || f === document.body || f === canvas; if (e.code === 'Tab' && !e.shiftKey && game && !guide.choosing) { e.preventDefault(); if (!e.repeat) openMap(!plan.open); return } if (typed) return; if (e.code === 'KeyM' && !e.repeat) openMap(!plan.open); else if (e.code === 'Escape' && plan.open) { wasLocked = false; openMap(false) } else if (/^(Digit[123]|KeyN)$/.test(e.code) && !plan.open) { const [h, n] = { 1: [11, 'day'], 2: [17.35, 'sunset'], 3: [20, 'evening'], N: [1, 'night'] }[e.code.at(-1)]; pickHour(h); toast(t(n)) } else if (e.code === 'Digit4' && !plan.open && !e.repeat) { const n = WEATHER[(WEATHER.indexOf(sky_.name) + 1) % WEATHER.length]; setWeather(n); toast(t(n)) } })
+  addEventListener('keydown', (e) => { if ($('#src').open || $('#log').open || $('#board').open || e.ctrlKey || e.altKey || e.metaKey) return; const typed = document.activeElement?.tagName === 'INPUT' && document.activeElement.type === 'search'; const f = document.activeElement, game = plan.open || ctl.locked || !f || f === document.body || f === canvas; if (e.code === 'Tab' && !e.shiftKey && game && !guide.choosing) { e.preventDefault(); if (!e.repeat) openMap(!plan.open); return } if (typed) return; if (e.code === 'KeyM' && !e.repeat) openMap(!plan.open); else if (e.code === 'Escape' && plan.open) { wasLocked = false; openMap(false) } else if (/^(Digit[123]|KeyN)$/.test(e.code) && !plan.open) { const [h, n] = { 1: [11, 'day'], 2: [17.35, 'sunset'], 3: [20, 'evening'], N: [1, 'night'] }[e.code.at(-1)]; pickHour(h); toast(t(n)) } else if (e.code === 'Digit4' && !plan.open && !e.repeat) { const n = WEATHER[(WEATHER.indexOf(sky_.name) + 1) % WEATHER.length]; setWeather(n); toast(t(n)) } })
   // Подписи главных мест (не пересчитываем DOM, если камера не двигалась)
   const marks = all.filter((p) => p.rank >= 1.5 && !/^(Mueang )?Chiang Mai( Province| City)?$|Food Stalls|Market$|Festival/.test(p.en)).map((p) => { const b = document.createElement('button'); b.className = 'mark'; const set = () => (b.textContent = nameOf(p)); set(); onLang(set); b.onclick = () => pick(p); b.style.display = 'none'; $('#marks').append(b); return { p, b, on: false, tx: '' } }), v3 = new T.Vector3()
   const nearM = marks.map((m) => [0, m]), busyM = []
@@ -317,6 +324,7 @@ async function start() {
   const size = () => { const w = shooting ? 1600 : Math.max(1, innerWidth), h = shooting ? 900 : Math.max(1, innerHeight), k = shooting ? 1 : Math.min(devicePixelRatio, scale); r.setPixelRatio(k); r.setSize(w, h, !shooting); cam.aspect = w / h; cam.updateProjectionMatrix(); post.resize(Math.round(w * k), Math.round(h * k)) }
   let scale = Math.min(1.5, devicePixelRatio || 1), slow = 0.016, calmT = 0, fails = 0; const cap = scale; addEventListener('resize', size); size()
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, ground0 = new T.Vector3(), lastS = new T.Vector3(1e9, 0, 0), prevEye = new T.Vector3(1e9, 0, 0); let lastR = 0
+  let shade = null, glass = null, lake = null
   function frame(dt, t) {
     U.time.value = t
     if (!scanLoaded && !scanPromise && Math.hypot(cam.position.x - 219.8, cam.position.z + 607.7) < 1350) loadScan()
@@ -329,6 +337,7 @@ async function start() {
     tales.update(Math.min(dt, 0.1), t, cam.position, cam.getWorldDirection(v3), hour, calm)
     folk.update(tales.hush ? 0 : Math.min(dt, 0.1), cam.position)
     sg.update(cam.position, shooting)
+    pins.update(cam.position); shops7.update(Math.min(dt, 0.1), cam.position, t)
     detail.update(cam.position, shooting || need > 0)
     // Резьбу храмов не строим в момент быстрого перелёта (экономит 30-40 мс рывки), но выгружаем и строим сразу при замедлении или на высоте
     if (shooting || stepMove < 12 || cam.position.y > 400) holy.update(cam.position, shooting)
@@ -344,6 +353,7 @@ async function start() {
     }
     st.pools.visible = U.night.value > 0.02
     const o = post.uniforms; o.expo.value = air.expo; o.cut.value = 1.15 - 0.35 * U.night.value; o.warm.value = Math.max(air.dusk, U.night.value * 0.7)
+    shade?.sync(cam.position.y < 120); glass?.draw(r, cam, need > 0 || shooting)
     r.setRenderTarget(post.raw); r.clear(); r.render(scene, cam); post.finish()
     if (need > 0) need--
   }
@@ -353,6 +363,7 @@ async function start() {
   // Выставляем начальную видимость и порционно компилируем только шейдеры первого кадра; остальное и VBO — фоном после body.ready
   focus(cam.position, 1, true, cam)
   cars.update(0.016, 0, cam.position)
+  shade = contacts(scene); lake = scene.getObjectByName('lake'); glass = mirror(scene, city.water, () => [lake, turf.mesh, st.pools, ...shade.list.map((q) => q[0])])
   const warmer = createWarmer(r, scene, cam, post.raw)
   if (!shooting) await warmer.warmVisible()
   bar(0.97, ''); await yieldFrame(); frame(0.016, 0); bar(1, ''); document.body.classList.add('ready')
@@ -360,17 +371,17 @@ async function start() {
   let last = performance.now(), T0 = last, tick = 0, place = '', mpx = 1e9, mpz = 0, myaw = 0
   const loop = (now) => {
     requestAnimationFrame(loop); const dt = Math.min(0.1, (now - last) / 1000); last = now
-    if (document.hidden) return; if (plan.open) { slow = 0; roar.update([], cam, 0.05, false); ny.quiet(); return }
+    if (document.hidden) return; if (plan.open) { slow = 0; roar.update([], cam, 0.05, false); ny.quiet(); shops7.bell.quiet(); return }
     ctl.move(dt); guide.update(cam.position.x, cam.position.z); frame(dt, (now - T0) / 1000); labels()
     if (dt < 0.032) warmer.stepIdle()
     const movedMini = Math.abs(cam.position.x - mpx) > 0.4 || Math.abs(cam.position.z - mpz) > 0.4 || Math.abs(ctl.yaw - myaw) > 0.01
     if (++tick % (movedMini ? 3 : 10) === 0) { mpx = cam.position.x; mpz = cam.position.z; myaw = ctl.yaw; plan.drawMini() }
     if (tick % 20 === 0) { if (shown && !shown.story && !ctl.busy() && Math.hypot(shown.x - cam.position.x, shown.z - cam.position.z) > 260) hideCard(); const n = cam.position.y < 260 ? streetAt(cam.position.x, cam.position.z) : ''; if (n !== place) $('#where').textContent = place = n }
     slow = slow * 0.97 + dt * 0.03
-    if (now - T0 > 4000) { if (slow > 0.034 && scale > 0.75) { scale = Math.max(0.75, scale - 0.25); fails++; slow = 0.016; calmT = now; size() } else if (slow < 0.02 && scale < cap && fails < 3 && now - calmT > 10000) { scale = Math.min(cap, scale + 0.25); calmT = now; size() } }
+    if (now - T0 > 4000) { if (slow > 0.034 && glass.on && glass.near < 170) { glass.on = false; slow = 0.016; calmT = now } else if (slow > 0.034 && scale > 0.75) { scale = Math.max(0.75, scale - 0.25); fails++; slow = 0.016; calmT = now; size() } else if (slow < 0.02 && scale < cap && fails < 3 && now - calmT > 10000) { scale = Math.min(cap, scale + 0.25); calmT = now; size() } }
   }
   requestAnimationFrame(loop)
-  Object.assign(window, { cm: { guide, late: U.late, ny, setParty, st, port, roar, turf, detail, boards: sg.all, ray: () => new T.Raycaster(), tales, level, lots, tall, holy, folk, weather: sky_, setWeather, cars, cam, ctl, scene, r, setHour, go, hit, wall, onRoad, map: plan, openMap, city, all, setLang } })
+  Object.assign(window, { cm: { glass, shade, shops7, pins, guide, late: U.late, ny, setParty, st, port, roar, turf, detail, boards: sg.all, ray: () => new T.Raycaster(), tales, level, lots, tall, holy, folk, weather: sky_, setWeather, cars, cam, ctl, scene, r, setHour, go, hit, wall, onRoad, map: plan, openMap, city, all, setLang } })
   async function shots() {
     let t = 10; for (const s of qs.get('shots').split('|').filter((q2) => q2.includes(':'))) { const [n, v] = s.split(':'), a = v.split(',').map(Number); cam.fov = a[7] || 48; cam.updateProjectionMatrix(); setHour(a[6]); cam.position.set(a[0], a[1], a[2]); cam.lookAt(a[3], a[4], a[5]); sl.visible = !!a[8]; sl.material.uniforms.on.value = a[8] ? 1 : 0; if (a[8]) t = 95; setWeather(WEATHER[a[9] || 0], true); await new Promise((q2) => setTimeout(q2, 60)); need = 4; const t0 = performance.now(); for (let i = 0; i < 12; i++) { if (a[10] && i === 11) sky_.strike(cam.position, cam.getWorldDirection(v3)); frame(0.05, (t += 0.05)) } const gx = r.getContext(), px = new Uint8Array(4); gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); const ms = (performance.now() - t0) / 12; r.info.autoReset = false; r.info.reset(); frame(0.05, (t += 0.05)); const { calls, triangles } = r.info.render; r.info.autoReset = true; const b = await new Promise((q2) => canvas.toBlob(q2, 'image/jpeg', 0.93)); await fetch('/shot/' + n + '.jpg', { method: 'POST', body: b }); await say(`${n}: ${ms.toFixed(1)} мс/кадр, вызовов ${calls}, треугольников ${(triangles / 1e6).toFixed(2)} млн`) }
     if (qs.has('perf')) { const groups = {}; scene.traverse((o) => { if (o.isMesh || o.isLineSegments) { const k = o.name.replace(/\d$/, '') || (o.isInstancedMesh ? 'inst' : o.material.customProgramCacheKey?.().slice(0, 9) || 'mesh'); (groups[k] ||= []).push(o) } }); const gx = r.getContext(), px = new Uint8Array(4), time = (sh) => { let t0; for (let i = 0; i < 13; i++) { if (i === 3) { gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); t0 = performance.now() } need = 0; r.shadowMap.needsUpdate = sh; U.time.value += 0.01; r.setRenderTarget(post.raw); r.clear(); r.render(scene, cam); post.finish() } gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); return ((performance.now() - t0) / 10).toFixed(1) }; await say('PERF с тенями ' + time(true) + ', без обновления теней ' + time(false)); for (const [k, l] of Object.entries(groups)) { const on = l.filter((o) => o.visible); on.forEach((o) => (o.visible = false)); const v = time(false); on.forEach((o) => (o.visible = true)); await say('  без ' + k + ' ' + v) } }

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { M } from './mirror.js'
 import { quad, Buf, freeze, thin, swapLod, dice, area, patch, NOISE, PUDDLE, U, inside, lod, mat4, merge, brick } from './util.js'
 import { L } from './facades.js'
 import { hipRoof } from './roofs.js'
@@ -118,6 +119,8 @@ export function ground(scene, city, tex) {
   return mask
 }
 // ── Вода: общий шейдер для рек/рва и бассейнов (uPool) ──
+// Шум волн. Видеокарта считает (i+1)*k и i*k+k с разным округлением, и на больших координатах у общего ns() соседние клетки не сходятся: по отражению шли прямые полосы. mod() возвращает числа к малым
+const WAVE = 'float hw(vec2 p){return hs(mod(p,289.));}float nw(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hw(i),hw(i+vec2(1,0)),f.x),mix(hw(i+vec2(0,1)),hw(i+1.),f.x),f.y);}\n'
 export function water(scene, city, tex) {
   const surf = new Buf({ position: 3, normal: 3 }), pool = new Buf({ position: 3, normal: 3 }), wall = new Buf({ position: 3, normal: 3, uv: 2 }), curb = new Buf({ position: 3, normal: 3, uv: 2 })
   for (const w of city.water) {
@@ -132,15 +135,19 @@ export function water(scene, city, tex) {
       u += l } })
   }
   const wet = (isPool, color, metalness, envMapIntensity) => patch(new T.MeshStandardMaterial({ color, roughness: 0.06, metalness, envMapIntensity }), 'water', {
-    uniforms: { uPool: { value: isPool ? 1 : 0 } },
-    vert: 'varying vec3 vW;', vertex: { begin_vertex: '#include <begin_vertex>\n vW=position;' }, frag: 'uniform float uPool;varying vec3 vW;\n' + NOISE + PUDDLE,
+    uniforms: { uPool: { value: isPool ? 1 : 0 }, ...(isPool ? { mir: { value: null }, mvp: { value: new T.Matrix4() }, mirOn: { value: 0 }, mirY: { value: 0 } } : M) }, // у бассейна отражения нет: он виден в самом отражении
+    vert: 'varying vec3 vW;', vertex: { begin_vertex: '#include <begin_vertex>\n vW=position;' }, frag: 'uniform float uPool,mirOn,mirY;uniform sampler2D mir;uniform mat4 mvp;varying vec3 vW;vec3 wv;\n' + NOISE + PUDDLE + WAVE,
     fragment: { roughnessmap_fragment: '#include <roughnessmap_fragment>', normal_fragment_maps: `{vec2 p=vW.xz;float d=distance(cameraPosition,vW),k=.075/(1.+d*.006);vec2 e=vec2(.12,0.);
-#define WV(q) (ns((q)*1.3+time*vec2(.5,.3))+.6*ns((q)*3.1-time*vec2(.4,.7))+1.4*ns((q)*.22+time*.12))
- vec3 wn=normalize(vec3((WV(p)-WV(p+e.xy))*k/.12,1.,(WV(p)-WV(p+e.yx))*k/.12));if(rain>.02&&d<70.){vec2 dr=drops(p,time)*rain*.28*(1.-d/70.);wn=normalize(wn+vec3(dr.x,0.,dr.y));}normal=normalize((viewMatrix*vec4(wn,0.)).xyz);}`,
+#define WV(q) (nw((q)*1.3+time*vec2(.5,.3))+.6*nw((q)*3.1-time*vec2(.4,.7))+1.4*nw((q)*.22+time*.12))
+ vec3 wn=normalize(vec3((WV(p)-WV(p+e.xy))*k/.12,1.,(WV(p)-WV(p+e.yx))*k/.12));if(rain>.02&&d<70.){vec2 dr=drops(p,time)*rain*.28*(1.-d/70.);wn=normalize(wn+vec3(dr.x,0.,dr.y));}wv=wn;normal=normalize((viewMatrix*vec4(wn,0.)).xyz);}`,
+      // Отражение: чем острее угол, тем сильнее; рябь сдвигает картинку, вдали слабее
+      opaque_fragment: `if(uPool<.5&&mirOn>0.&&abs(vW.y-mirY)<.3){vec4 q=mvp*vec4(vW,1.);float d=distance(cameraPosition,vW),nv=max(dot(normalize(cameraPosition-vW),wv),0.);vec2 uv=q.xy/q.w*.5+.5+wv.xz*vec2(.35,.9)/(1.+d*.03);
+ vec3 rc=min(texture2D(mir,clamp(uv,.002,.998)).rgb,vec3(6.));float F=.08+.8*pow(max(1.-nv,0.),2.6);outgoingLight=mix(outgoingLight,totalDiffuse*(1.-F)+reflectedLight.directSpecular+rc*F,mirOn*(1.-smoothstep(280.,410.,d)));}
+#include <opaque_fragment>`,
       color_fragment: `if(uPool<.5){diffuseColor.rgb*=.8+.5*ns(vW.xz*.05);}else{vec2 q=vW.xz;float c=1.-abs(ns(q*1.5+time*vec2(.22,.16))-ns(q*1.7-time*vec2(.18,.24)))*3.;vec2 g=abs(fract(q*2.)-.5);diffuseColor.rgb*=.82+.3*pow(max(c,0.),4.)-.07*smoothstep(.45,.49,max(g.x,g.y))*(1.-smoothstep(10.,40.,distance(cameraPosition,vW)));}` },
   }), mw = wet(false, 0x1d3a34, 0.15, 1.3), mp = wet(true, 0x35b9cc, 0, 0.7)
-  const add = (b, m, o) => { const g = b.geometry(); if (!g) return; const s = new T.Mesh(g, m); s.receiveShadow = true; s.renderOrder = o; s.matrixAutoUpdate = false; scene.add(freeze(s)) }
-  add(surf, mw, -11); add(pool, mp, 0); add(wall, new T.MeshStandardMaterial({ map: tex.brick, color: 0xc0a898, side: T.DoubleSide, roughness: 1 }), -10); add(curb, new T.MeshStandardMaterial({ map: tex.concrete, color: 0xe8e0d2, side: T.DoubleSide, roughness: 1 }), 0)
+  const add = (b, m, o) => { const g = b.geometry(); if (!g) return; const s = new T.Mesh(g, m); s.receiveShadow = true; s.renderOrder = o; s.matrixAutoUpdate = false; scene.add(freeze(s)); return s }
+  const lake = add(surf, mw, -11); if (lake) lake.name = 'lake'; add(pool, mp, 0); add(wall, new T.MeshStandardMaterial({ map: tex.brick, color: 0xc0a898, side: T.DoubleSide, roughness: 1 }), -10); add(curb, new T.MeshStandardMaterial({ map: tex.concrete, color: 0xe8e0d2, side: T.DoubleSide, roughness: 1 }), 0)
 }
 // ── Дороги: монтирование готовых чанков из воркера ──
 export const big = (k) => k <= 3

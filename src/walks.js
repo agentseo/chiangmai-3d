@@ -28,8 +28,8 @@ export function walks({ scene, ctl, level, all, card, hideCard, openMap, map, to
   // ── Голос браузера. Нет голоса на этом языке — нет и кнопки ──
   const synth = window.speechSynthesis; let loud = false
   const voice = () => { const l = synth?.getVoices().filter((v) => v.lang.toLowerCase().startsWith(cur())) || []; return l.find((v) => /natural|online/i.test(v.name)) || l.find((v) => v.localService) || l[0] }
-  const hush = () => synth?.cancel()
-  const speak = () => { hush(); if (!loud || !w.on) return; const v = voice(); if (!v) return; const s = say3(place(w.on, w.i).story), cut = cur() === 'th' ? s.match(/.{1,120}(?:\s|$)/gu) || [s] : s.match(/[^.!?]+[.!?]+["»”]?\s*|.+$/gu); for (const c of cut) { const u = new SpeechSynthesisUtterance(c.trim()); u.voice = v; u.lang = v.lang; synth.speak(u) } }
+  let talk = false, said = 0; const hush = () => { if (talk) { talk = false; synth.cancel() } } // чужую речь (дверь магазина) не обрываем
+  const speak = () => { hush(); if (!loud || !w.on) return; const v = voice(); if (!v) return; const s = say3(place(w.on, w.i).story), cut = cur() === 'th' ? s.match(/.{1,120}(?:\s|$)/gu) || [s] : s.match(/[^.!?]+[.!?]+["»”]?\s*|.+$/gu); talk = true; const id = ++said; for (const [i, c] of cut.entries()) { const u = new SpeechSynthesisUtterance(c.trim()); u.voice = v; u.lang = v.lang; if (i === cut.length - 1) u.onend = u.onerror = () => { if (id === said) talk = false }; synth.speak(u) } }
   const setLoud = (v) => { loud = v; $('#aloud').setAttribute('aria-pressed', v); v ? speak() : hush() }
   synth?.addEventListener?.('voiceschanged', () => foot()); document.addEventListener('visibilitychange', () => document.hidden && loud && setLoud(false)); addEventListener('pagehide', hush)
   // ── Низ карточки ──

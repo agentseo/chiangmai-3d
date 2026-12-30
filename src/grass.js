@@ -18,7 +18,7 @@ export function grass(scene, taken) {
   let grid = null, W = 0, H = 0, x0 = 0, z0 = 0, cx = 1e9, cz = 1e9; const c = new T.Color()
   const ready = fetch('land.bin').then((r) => (r.ok ? new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : Promise.reject(Error(r.status)))).then((b) => { const v = new DataView(b); W = v.getInt32(0, true); H = v.getInt32(4, true); x0 = v.getInt32(8, true) / 10; z0 = v.getInt32(12, true) / 10; grid = new Uint8Array(b, 16) }).catch((e) => console.warn('трава не загрузилась:', e.message))
   const at = (x, z) => { const i = Math.floor((x - x0) / 4), j = Math.floor((z - z0) / 4); return i < 0 || j < 0 || i >= W || j >= H ? 0 : grid[j * W + i] }
-  return { ready, at: (x, z) => (grid ? at(x, z) : 0), get count() { return mesh.count }, update(eye) {
+  return { mesh, ready, at: (x, z) => (grid ? at(x, z) : 0), get count() { return mesh.count }, update(eye) {
     if (!grid) return
     if (eye.y > 32) { mesh.visible = false; cx = 1e9; return }
     mesh.visible = true; if (Math.hypot(eye.x - cx, eye.z - cz) < STEP) return

@@ -445,9 +445,10 @@ export function people(scene, city, blocked, level, count = 140) {
 
 // ── Вывески: пространственная сетка 120 м + порционная отрисовка и частичная загрузка тайлов 256x64 на GPU ──
 const SEVEN = /^(7[\s/-]*(eleven|11)|เซเว่น)/i // категории в готовых данных нет, узнаём по имени
-export function signs(scene, list, renderer = null) {
+export function signs(scene, list, renderer = null, before = null) {
   const N = 256, CELL = 120
-  const taken = new Map(), all = [], grid = new Map()
+  const taken = new Map(), grid = new Map()
+  let all = []
   for (let idx = 0; idx < list.length; idx++) {
     const [name, x, z, a, w, cat] = list[idx]
     const k = Math.round(x / 35) + ':' + Math.round(z / 35), n = taken.get(k) || 0
@@ -461,6 +462,8 @@ export function signs(scene, list, renderer = null) {
     const ck = Math.floor(sx / CELL) * 4096 + Math.floor(sz / CELL)
     const cell = grid.get(ck); if (cell) cell.push(obj); else grid.set(ck, [obj])
   }
+  // До отрисовки: дверь магазина может занять место его вывески
+  if (before) { before(all); all = all.filter((s) => !s.gone); for (const [k, c] of grid) grid.set(k, c.filter((s) => !s.gone)) }
   const PAL = [['#b3261e', '#fff4d6'], ['#0f5132', '#f6f2df'], ['#1d3557', '#ffffff'], ['#f3ead7', '#3a2415'], ['#e0a21b', '#2a1a08'], ['#16181d', '#ffd27a'], ['#ffffff', '#b3261e'], ['#5b2a6b', '#ffe9c9'], ['#0b7285', '#ffffff'], ['#fbf7ee', '#14532d']]
   const pal = (s) => { if (s.seven) return ['#ffffff', '#0f8a4c']; let h = 7; for (const q of s.name) h = (h * 31 + q.charCodeAt(0)) >>> 0; return PAL[h % PAL.length] }
   const boardM = patch(new T.MeshStandardMaterial({ roughness: 0.6 }), 'board', { fragment: { emissivemap_fragment: ' totalEmissiveRadiance+=diffuseColor.rgb*night*.6;' } })
