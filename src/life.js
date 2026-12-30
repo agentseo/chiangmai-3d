@@ -112,7 +112,7 @@ export function traffic(scene, city, info, count = 3200) {
     const v = rnd() * sum; let lo = 0, hi = cum.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; cum[m] < v ? (lo = m + 1) : (hi = m) }
     const E = edges[lo], k = pickKind(), K2 = KIND[k]; kindCap[k]++
     tmpC.setHex(K2.c[(rnd() * K2.c.length) | 0])
-    const c = { k, E, s: Math.min(E.len / 2, TURN) + rnd() * Math.max(0, E.len - 2 * TURN), v: 6, idle: 0.001, turn: 0, bent: 0, fromSide: 0.001, old: false, next: null, from: null, lane: (rnd() * lanes(E).length) | 0, side: 0, x: 0, y: 0, z: 0, tilt: 0, yaw: 0, len: K2.len, go: false, vmax: (k === 'scooter' ? 11 : 9.5) * (0.8 + rnd() * 0.4), cr: tmpC.r, cg: tmpC.g, cb: tmpC.b, r: rnd(), j: 2 }
+    const c = { k, E, s: Math.min(E.len / 2, TURN) + rnd() * Math.max(0, E.len - 2 * TURN), v: 6, idle: 0.001, turn: 0, bent: 0, spin: false, fromSide: 0.001, old: false, next: null, from: null, lane: (rnd() * lanes(E).length) | 0, side: 0, x: 0, y: 0, z: 0, tilt: 0, yaw: 0, len: K2.len, go: false, vmax: (k === 'scooter' ? 11 : 9.5) * (0.8 + rnd() * 0.4), cr: tmpC.r, cg: tmpC.g, cb: tmpC.b, r: rnd(), j: 2 }
     c.side = lanes(E)[c.lane]; addCarToEdge(E, c); cars.push(c)
   }
   const m = painted('car', { paint: true, flood: 0.06, roughness: 0.38, metalness: 0.25 }), mesh = {}
@@ -201,7 +201,7 @@ export function traffic(scene, city, info, count = 3200) {
         c.s = n.e === E.s && n.s === E.e ? Math.min(Math.max(0, E.len - c.s), n.len * 0.9) : dead(E) ? Math.min(TURN, n.len / 2) : Math.min(c.s - E.len, n.len * 0.9); c.E = n; c.go = false
         // Поворот налево — в крайний левый ряд, направо — в крайний правый, прямо — в свой
         const ls = lanes(n), side = c.turn; c.lane = back || !c.next ? Math.min(c.lane, ls.length - 1) : side < 0 ? 0 : side > 0 ? ls.length - 1 : Math.min(c.lane, ls.length - 1)
-        if (c.next && !back && !dead(E)) { c.from = E; c.fromSide = c.side; c.bent = side; c.side = ls[c.lane] } else c.from = null; c.next = null; c.turn = 0
+        if (c.next && !back && !dead(E)) { c.from = E; c.fromSide = c.side; c.bent = side; c.side = ls[c.lane] } else (c.from = null), (c.spin = back || dead(E)); c.next = null; c.turn = 0
         addCarToEdge(n, c)
       }
     }
@@ -219,7 +219,9 @@ export function traffic(scene, city, info, count = 3200) {
     // В узкий переулок машина въезжает с широкой улицы прижатой к краю: сразу берёт ближе к середине, иначе цепляет углы домов
     if (E.n < 2 && c.side > 0.55) c.side = 0.55
     const dtSide = dt * (E.n < 2 ? 2 : 0.8); c.side += (sd - c.side) * (dtSide > 1 ? 1 : dtSide)
-    const o = c.side * (E.hs[i - 1] + (E.hs[i] - E.hs[i - 1]) * (t < 0 ? 0 : t > 1 ? 1 : t)); let x = ax + dx * l * t + dz * o, z = az + dz * l * t - dx * o, yaw = Math.atan2(dx, dz), quick = 7
+    // Разворот в тупике: пока кузов не докрутился, держимся оси улицы. Место для круга есть только там, в своём ряду нос задевает угол дома
+    if (c.spin && (snap || Math.cos(c.yaw - Math.atan2(dx, dz)) > 0.993)) c.spin = false
+    const o = (c.spin ? 0 : c.side) * (E.hs[i - 1] + (E.hs[i] - E.hs[i - 1]) * (t < 0 ? 0 : t > 1 ? 1 : t)); let x = ax + dx * l * t + dz * o, z = az + dz * l * t - dx * o, yaw = Math.atan2(dx, dz), quick = 7
     // Внутри перекрёстка едем по дуге, а не по ломаной осей
     const n = c.next, leave = n && !dead(E) && n.e !== E.s && c.s > E.len - E.out, enter = !leave && c.from && c.s < E.in
     if (leave || enter) { const F = leave ? E : c.from, G = leave ? n : E, span = F.out + G.in; if (span > 1) { const r = arc(F, G, leave ? c.side : c.fromSide, leave ? goal(c) : c.side, Math.max(0, Math.min(1, (leave ? c.s - (F.len - F.out) : F.out + c.s) / span))); x = r[0]; z = r[1]; if (Math.hypot(r[2], r[3]) > 0.01) yaw = Math.atan2(r[2], r[3]); quick = 14 } } else if (c.from && c.s >= E.in) c.from = null
