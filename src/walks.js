@@ -71,6 +71,8 @@ export function walks({ scene, ctl, level, all, card, hideCard, openMap, map, to
   const lines = () => (!data ? [] : WALKS.filter((r) => (w.choosing ? true : r.id === w.on)).map((r) => ({ id: r.id, color: r.color, legs: data[r.id].legs, at: data[r.id].at, now: r.id === w.on ? w.i : -1, faint: w.choosing && !!w.chosen && r.id !== w.chosen, named: r.id === (w.choosing ? w.chosen : w.on), name: (i) => nameOf(place(r.id, i)) })))
   // Нажали на карте: при выборе это маршрут, в пути это точка
   const tap = ({ walk, i }) => { if (w.choosing) return choose(walk); openMap(false); step(i, 'go') }
+  // Загружаем заранее, когда город уже показан: по медленной сети список открывался через секунду после нажатия
+  setTimeout(() => load().catch(() => {}), 2500)
   $('#walkbtn').onclick = open; $('#prev').onclick = () => w.i && step(w.i - 1); $('#next').onclick = () => (w.i < route(w.on).stops.length - 1 ? step(w.i + 1) : open()); $('#there').onclick = () => step(w.i, 'go')
   $('#aloud').onclick = () => setLoud(!loud); $('#fold').onclick = () => { box.classList.toggle('fold'); foot() }
   addEventListener('keydown', (e) => { if (!w.on || e.repeat || e.ctrlKey || e.altKey || e.metaKey || map().open || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && document.activeElement.type !== 'range') return; if (e.code === 'KeyG') $('#next').click(); else if (e.code === 'KeyB') $('#prev').click() })

@@ -17,7 +17,7 @@ export async function loadCityData(url = 'data.bin') {
   let off = 8
   const take = (bytes) => { const o = off; off += pad4(bytes); return o }
   const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, take(metaLen), metaLen)))
-  const { nb, totalBVerts, nr, totalRPts, totalRY, nt, ns, sStrLen } = meta
+  const { nb, totalBVerts, nr, totalRPts, totalRY, totalRW, nt, ns, sStrLen } = meta
   const bHd = new Uint16Array(buf, take(nb * 2), nb)
   const bLays = new Uint16Array(buf, take(nb * 2), nb)
   const bRt = new Uint8Array(buf, take(nb), nb)
@@ -36,6 +36,7 @@ export async function loadCityData(url = 'data.bin') {
   const rLen = new Uint16Array(buf, take(nr * 2), nr)
   const rPts = new Int32Array(buf, take(totalRPts * 8), totalRPts * 2)
   const rYs = new Int16Array(buf, take(totalRY * 2), totalRY)
+  const rHasW = new Uint8Array(buf, take(nr), nr), rWs = new Uint16Array(buf, take(totalRW * 2), totalRW), rNf = new Uint8Array(buf, take(nr), nr) // rNf — полос по ходу, если стороны неравны; ширина в каждой точке — только у улиц, где она меняется
   const tXZ = new Int32Array(buf, take(nt * 8), nt * 2)
   const tH = new Uint16Array(buf, take(nt * 2), nt)
   const sXZ = new Int32Array(buf, take(ns * 8), ns * 2)
@@ -62,11 +63,12 @@ export async function loadCityData(url = 'data.bin') {
   // Копируем долгоживущие буферы дорог и рельефа, чтобы 28 МБ исходный ArrayBuffer освободился сразу после старта
   const rPtsCopy = new Int32Array(rPts), rYsCopy = new Int16Array(rYs), demHCopy = new Int16Array(demH)
   const roads = new Array(nr)
-  let rp = 0, ry = 0
+  let rp = 0, ry = 0, rw = 0
   for (let i = 0; i < nr; i++) {
     const l = rLen[i], pd = rPtsCopy.subarray(rp, rp + l * 2); rp += l * 2
     const yd = rHasY[i] ? Array.from(rYsCopy.subarray(ry, ry + l)) : 0 /* обычный массив: yd.map((v) => v / 10) на Int16Array обрезал бы высоты */; if (yd) ry += l
-    roads[i] = [rK[i], rWd[i], rKind[i], rId[i], pd, rOne[i], rN[i], yd]
+    const ws = rHasW[i] ? Array.from(rWs.subarray(rw, rw + l)) : 0; if (ws) rw += l
+    roads[i] = [rK[i], rWd[i], rKind[i], rId[i], pd, rOne[i], rN[i], yd, ws, rNf[i]]
   }
   // Плоский Int32Array деревьев для совместимости с places.js и nature.js (x,z,h)
   const trees = new Int32Array(nt * 3)
@@ -126,7 +128,7 @@ export async function loadCityData(url = 'data.bin') {
   }
   const raw = {
     nb, bHd, bLays, bRt, bRc, bWc, bLen, bCoords, bOff,
-    nr, rK, rWd, rKind, rId, rOne, rN, rHasY, rLen, rPts, rYs,
+    nr, rK, rWd, rKind, rId, rOne, rN, rHasY, rLen, rPts, rYs, rHasW, rWs, rNf,
     nt, tXZ, tH, ns, sXZ, sA, sW, sNames, demH, meta,
   }
   return { raw, city }
@@ -209,11 +211,11 @@ export function buildRoadGrid(roads, names) {
   const lanes = new Map()
   let si = 0
   for (let r = 0; r < roads.length; r++) {
-    const [k, w, kind, id, pd] = roads[r], w2 = w / 20, street = (!kind && (k <= 6 || k === 13)) ? 1 : 0
+    const [k, w, kind, id, pd, , , , ws] = roads[r], street = (!kind && (k <= 6 || k === 13)) ? 1 : 0
     for (let i = 2; i < pd.length; i += 2) {
       const x0 = pd[i - 2] / 10, z0 = pd[i - 1] / 10, x1 = pd[i] / 10, z1 = pd[i + 1] / 10
       const idx = si++
-      ax[idx] = x0; az[idx] = z0; bx[idx] = x1; bz[idx] = z1; hw[idx] = w2; rid[idx] = id; fl[idx] = street
+      ax[idx] = x0; az[idx] = z0; bx[idx] = x1; bz[idx] = z1; hw[idx] = (ws ? Math.max(ws[i / 2], ws[i / 2 - 1]) : w) / 20; rid[idx] = id; fl[idx] = street
       const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 20) || 1
       let prevQ = -1e15
       for (let j = 0; j <= n; j++) {

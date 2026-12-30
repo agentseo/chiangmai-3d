@@ -470,18 +470,19 @@ function buildBuildings(msg) {
 
 // ── Дороги в воркере: чанки 1800 м, объединённые тротуары/тропы, дедупликация 8-угольных дисков ──
 function buildRoads(msg) {
-  const { nr, rK, rWd, rKind, rLen, rHasY, rPts, rYs, rOne, rN, signals } = msg
+  const { nr, rK, rWd, rKind, rLen, rHasY, rPts, rYs, rOne, rN, rHasW, rWs, rNf, signals } = msg
   const big = (k) => k <= 3
   const arms = new Map(), mainAt = new Set(), net = []
 
   // Проход 1: перекрёстки и главные узлы
   let rp = 0
-  const rOff = new Uint32Array(nr), ryOff = new Uint32Array(nr)
-  let ry = 0
+  const rOff = new Uint32Array(nr), ryOff = new Uint32Array(nr), wide = new Array(nr) // полуширина в каждой точке или null
+  let ry = 0, rw = 0
   for (let r = 0; r < nr; r++) {
     rOff[r] = rp; ryOff[r] = ry
     const l = rLen[r], k = rK[r]
-    net.push([k, rWd[r] / 20, rPts.subarray(rp, rp + l * 2), rHasY[r] ? rYs.subarray(ry, ry + l) : null, rOne[r], rN[r]])
+    wide[r] = rHasW[r] ? Array.from(rWs.subarray(rw, (rw += l)), (v) => v / 20) : null
+    net.push([k, rWd[r] / 20, rPts.subarray(rp, rp + l * 2), rHasY[r] ? rYs.subarray(ry, ry + l) : null, rOne[r], rN[r], wide[r]])
     if (k <= 6) {
       for (let i = 0; i < l; i++) {
         const key = rPts[rp + i * 2] + ',' + rPts[rp + i * 2 + 1]
@@ -512,7 +513,8 @@ function buildRoads(msg) {
   // crown — выпуклость полотна, как у настоящей дороги: середина выше краёв. Где две дороги расходятся под острым углом,
   // их полотна лежат друг на друге; середина одной закрывает бордюр другой, и полосы не мерцают
   const CROWN = 0.05
-  const ribbon = (buf, pts, hw, y, k0, k1, k2, ys, v0 = 0, v1 = 0, crown = 0) => {
+  // half — полуширина: одна на всю ленту или своя в каждой точке
+  const ribbon = (buf, pts, half, y, k0, k1, k2, ys, v0 = 0, v1 = 0, crown = 0) => {
     const m = pts.length; if (m < 2) return
     let len = v0; const ls = new Float32Array(m); ls[0] = v0
     for (let i = 1; i < m; i++) ls[i] = (len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
@@ -527,7 +529,7 @@ function buildRoads(msg) {
       if (l2 < 1e-4) { n2x = n1x; n2z = n1z; l2 = l1 }
       l1 = l1 || 1; l2 = l2 || 1
       const px = n1x / l1, pz = n1z / l1, qx = n2x / l2, qz = n2z / l2
-      const k = hw / Math.max(0.5, 1 + px * qx + pz * qz)
+      const hw = typeof half === 'number' ? half : half[i], k = hw / Math.max(0.5, 1 + px * qx + pz * qz)
       const ox = (px + qx) * k, oz = (pz + qz) * k, h = y + (ys ? ys[i] : 0)
       const i0 = buf.v(b[0] - ox, h, b[1] - oz, -hw, ls[i], len, hw, k0, k1, k2)
       const i1 = buf.v(b[0] + ox, h, b[1] + oz, hw, ls[i], len, hw, k0, k1, k2)
@@ -563,7 +565,9 @@ function buildRoads(msg) {
     const p = new Array(l); for (let i = 0; i < l; i++) p[i] = [rPts[ro + i * 2] / 10, rPts[ro + i * 2 + 1] / 10]
     const Y = hasY ? new Float32Array(l) : null
     if (Y) for (let i = 0; i < l; i++) Y[i] = rYs[yo + i] / 10
-    const hw = wd / 20, end = (i) => (Y ? Y[i ? l - 1 : 0] : 0)
+    // Вид разметки: 2 — в одну сторону, около 1 — в две; десятые доли сдвигают разделительную, если полос в стороны не поровну
+    const split = 1 + (rNf[r] ? (n - 2 * rNf[r]) * 0.1 : 0)
+    const hw = wd / 20, W = wide[r], half = (i) => (W ? W[i] : hw), end = (i) => (Y ? Y[i ? l - 1 : 0] : 0)
     if (k > 6 && k !== 13) {
       const f = walk.at(p[0][0], p[0][1])
       ribbon(f, p, hw, 0.034, k === 7 ? 1 : 0, 0, 0, Y)
@@ -575,14 +579,14 @@ function buildRoads(msg) {
       const flat = (i) => !Y || kind === 2 || Math.abs(Y[i]) < 0.06
       let a = []
       const put = () => {
-        if (a.length > 1) ribbon(walk.at(p[0][0], p[0][1]), a.map((i) => p[i]), hw + sw, 0.03, 1, 0, 0, kind === 2 ? a.map((i) => Y[i]) : null)
+        if (a.length > 1) ribbon(walk.at(p[0][0], p[0][1]), a.map((i) => p[i]), W ? a.map((i) => W[i] + sw) : hw + sw, 0.03, 1, 0, 0, kind === 2 ? a.map((i) => Y[i]) : null)
         a = []
       }
       for (let i = 0; i < l; i++) flat(i) ? a.push(i) : put()
       put()
       if (!kind) {
-        if (Math.abs(end(0)) < 0.06) walk.addDisc(p[0][0], p[0][1], hw + sw, 0.03, hw + sw, 1)
-        if (Math.abs(end(1)) < 0.06) walk.addDisc(p[l - 1][0], p[l - 1][1], hw + sw, 0.03, hw + sw, 1)
+        if (Math.abs(end(0)) < 0.06) walk.addDisc(p[0][0], p[0][1], half(0) + sw, 0.03, half(0) + sw, 1)
+        if (Math.abs(end(1)) < 0.06) walk.addDisc(p[l - 1][0], p[l - 1][1], half(l - 1) + sw, 0.03, half(l - 1) + sw, 1)
       }
     }
     const layer = asph, buf = layer.at(p[0][0], p[0][1]), y = big(k) ? 0.05 : 0.055, crown = big(k) ? CROWN : 0
@@ -598,9 +602,9 @@ function buildRoads(msg) {
         const to = node(i)
         // Край перекрёстка в полуметрах и что на нём нарисовано: 1 — переход и стоп-линия, 2 — только переход
         const side = (on, a, b) => { const q = on ? cross.stop.get(dmKey(a) + '|' + dmKey(b)) : null; return q && (big(k) || q.sig) ? Math.max(1, Math.min(120, Math.round(q.edge * 2))) + 128 * (q.sig ? (q.line ? 1 : 2) : 0) : 0 }
-        ribbon(buf, run, hw, y, big(k) ? (one ? 2 : 1) : (from && lit(start, start + 1)) || (to && lit(i, i - 1)) ? (one ? 2 : 1) : 0, (big(k) ? n || 1 : 1) + (k <= 2 ? 0.5 : 0) + 16 * side(to, i, i - 1), side(from, start, start + 1), ryA, from ? 0 : 9, to ? 0 : 9, crown)
-        layer.addDisc(run[0][0], run[0][1], hw, y + ryA[0], hw, 0, crown)
-        layer.addDisc(run[run.length - 1][0], run[run.length - 1][1], hw, y + ryA[ryA.length - 1], hw, 0, crown)
+        ribbon(buf, run, W ? W.slice(start, i + 1) : hw, y, big(k) ? (one ? 2 : split) : (from && lit(start, start + 1)) || (to && lit(i, i - 1)) ? (one ? 2 : 1) : 0, (big(k) ? n || 1 : 1) + (k <= 2 ? 0.5 : 0) + 16 * side(to, i, i - 1), side(from, start, start + 1), ryA, from ? 0 : 9, to ? 0 : 9, crown)
+        layer.addDisc(run[0][0], run[0][1], half(start), y + ryA[0], half(start), 0, crown)
+        layer.addDisc(run[run.length - 1][0], run[run.length - 1][1], half(i), y + ryA[ryA.length - 1], half(i), 0, crown)
         run = [p[i]]; ryA = [Y ? Y[i] : 0]; from = to; start = i
       }
     }

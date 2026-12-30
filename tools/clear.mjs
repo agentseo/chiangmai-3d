@@ -17,7 +17,7 @@ export async function clear(houses, roads) {
   try {
     fs.writeFileSync(H, JSON.stringify(houses.flatMap((h, i) => (h.keep ? [] : h.polys.map((p, j) => ({ i, j, g: `POLYGON(${p.map((r) => `(${P(closed(r))})`).join(',')})` }))))))
     // Тоннель под домом дому не мешает; пешеходные дорожки могут идти и под навесом
-    fs.writeFileSync(R, JSON.stringify(roads.filter((r) => (r[0] <= 6 || r[0] === 13) && r[2] !== 5 && r[4].length > 3).map((r, i) => ({ i, k: r[0], d: r[1] / 20 + GAP(r[0]), w: r[1] / 20, g: `LINESTRING(${P(line(r[4]))})` }))))
+    fs.writeFileSync(R, JSON.stringify(roads.filter((r) => (r[0] <= 6 || r[0] === 13) && r[2] !== 5 && r[4].length > 3).flatMap((r, i) => { const row = (l, w) => ({ i, k: r[0], d: w + GAP(r[0]), w, g: `LINESTRING(${P(l)})` }), l = line(r[4]), o = [row(l, r[8] ? Math.min(r[1], ...r[8]) / 20 : r[1] / 20)]; if (r[8]) for (let j = 1; j < l.length; j++) { const w = Math.max(r[8][j], r[8][j - 1]) / 20; if (Math.hypot(l[j][0] - l[j - 1][0], l[j][1] - l[j - 1][1]) > 0.3) o.push(row([l[j - 1], l[j]], w)) } return o })))
     const db = await (await DuckDBInstance.create()).connect(); await db.run('load spatial; set threads=4')
     await db.run(`create table h as select i, j, ST_MakeValid(ST_GeomFromText(g)) g from read_json('${H}', maximum_object_size=100000000); create table r as select i, k, d, w, ST_GeomFromText(g) g from read_json('${R}', maximum_object_size=100000000)`)
     // Въезд, который на карте уходит внутрь дома, — это въезд в гараж: дом цел, дорожка кончается у стены

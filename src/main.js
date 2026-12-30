@@ -88,7 +88,7 @@ async function start() {
   const bMsgBase = { task: 'buildings', nWorkers: NW, nb: raw.nb, bHd: raw.bHd, bLays: raw.bLays, bRt: raw.bRt, bRc: raw.bRc, bWc: raw.bWc, bCoords: raw.bCoords, bOff: raw.bOff }
   const bPromises = workers.map((w, wid) => runWorker(w, { ...bMsgBase, wid }))
   const roadWorker = new Worker('worker.js', { type: 'module' })
-  const rPromise = runWorker(roadWorker, { task: 'roads', nr: raw.nr, rK: raw.rK, rWd: raw.rWd, rKind: raw.rKind, rLen: raw.rLen, rHasY: raw.rHasY, rPts: raw.rPts, rYs: raw.rYs, rOne: raw.rOne, rN: raw.rN, signals: city.furn.traffic_signals })
+  const rPromise = runWorker(roadWorker, { task: 'roads', nr: raw.nr, rK: raw.rK, rWd: raw.rWd, rKind: raw.rKind, rLen: raw.rLen, rHasY: raw.rHasY, rPts: raw.rPts, rYs: raw.rYs, rOne: raw.rOne, rN: raw.rN, rHasW: raw.rHasW, rWs: raw.rWs, rNf: raw.rNf, signals: city.furn.traffic_signals })
 
   bar(0.15, t('l2'))
   const air = sky(r, scene, skyTex, city.skyHu), hills = mountains(scene, city)
@@ -136,7 +136,7 @@ async function start() {
   bar(0.55, t('l5'))
   const green = trees(scene, city.trees, tex)
   await yieldFrame()
-  const st = street(scene, city, blocked, onRoad, level)
+  const st = street(scene, city, blocked, onRoad, level, (await rPromise).cross.poles.map((q) => [q.x, q.z]))
   await yieldFrame()
   const lots = places(scene, city, blocked, (x, z, m) => onRoad(x, z, m, true), tex)
   await yieldFrame()
@@ -284,7 +284,7 @@ async function start() {
   let wasLocked = false
   // free: после карты мышь остаётся свободной, чтобы нажимать кнопки экскурсии
   function openMap(v, free = false) { if (v === plan.open) return; if (v) { wasLocked = ctl.locked; ctl.paused = true; ctl.stopTour(); ctl.unlock(); pad.x = pad.y = 0; pad.id = null } plan.show(v); cls.toggle('mapped', v); if (!v) { guide.closed(); if (free) wasLocked = false; ctl.paused = false; canvas.focus({ preventScroll: true }); need = 2; if (wasLocked) ctl.lock() } }
-  for (const e of document.querySelectorAll('#top,#dock,#card,#marks')) { e.addEventListener('click', (v) => { if (v.detail && v.target.closest('button') && !$('#src').open && !$('#log').open) canvas.focus({ preventScroll: true }) }); e.addEventListener('pointerup', (v) => v.target.type === 'range' && setTimeout(() => canvas.focus({ preventScroll: true }))) }
+  for (const e of document.querySelectorAll('#top,#dock,#card,#marks')) { e.addEventListener('click', (v) => { if (v.detail && v.target.closest('button') && !$('#src').open && !$('#log').open && !plan.open) canvas.focus({ preventScroll: true }) }); e.addEventListener('pointerup', (v) => v.target.type === 'range' && setTimeout(() => canvas.focus({ preventScroll: true }))) }
   $('#mini').onclick = () => openMap(true); $('#map button').onclick = () => openMap(false)
   addEventListener('keydown', (e) => { if ($('#src').open || $('#log').open || e.ctrlKey || e.altKey || e.metaKey) return; const typed = document.activeElement?.tagName === 'INPUT' && document.activeElement.type === 'search'; const f = document.activeElement, game = plan.open || ctl.locked || !f || f === document.body || f === canvas; if (e.code === 'Tab' && !e.shiftKey && game && !guide.choosing) { e.preventDefault(); if (!e.repeat) openMap(!plan.open); return } if (typed) return; if (e.code === 'KeyM' && !e.repeat) openMap(!plan.open); else if (e.code === 'Escape' && plan.open) { wasLocked = false; openMap(false) } else if (/^(Digit[123]|KeyN)$/.test(e.code) && !plan.open) { const [h, n] = { 1: [11, 'day'], 2: [17.35, 'sunset'], 3: [20, 'evening'], N: [1, 'night'] }[e.code.at(-1)]; pickHour(h); toast(t(n)) } else if (e.code === 'Digit4' && !plan.open && !e.repeat) { const n = WEATHER[(WEATHER.indexOf(sky_.name) + 1) % WEATHER.length]; setWeather(n); toast(t(n)) } })
   // Подписи главных мест (не пересчитываем DOM, если камера не двигалась)

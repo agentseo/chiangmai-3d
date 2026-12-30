@@ -3,23 +3,25 @@
 export const ZEBRA = 1, WALK = 3, LINE = ZEBRA + WALK + 1, HALT = LINE + 0.9 // метры за краем: переход, его ширина, стоп-линия, место бампера
 export const PHASE = 20, CLEAR = 4 // секунды зелёного одному направлению и пауза, пока перекрёсток пустеет: настоящих программ светофоров в открытых данных нет
 export const armKey = (node, next) => node + '|' + next
-// roads: [класс, полуширина, точки в дециметрах, высоты или null, одностороннее, полос]; signals: пары в дециметрах
+// roads: [класс, полуширина, точки в дециметрах, высоты или null, одностороннее, полос, полуширина по точкам или null]; signals: пары в дециметрах
 export function junctions(roads, signals) {
   const S = 40, grid = new Map(), arms = new Map(), list = [], cells = (x0, z0, x1, z1, f) => { for (let i = Math.floor(x0 / S); i <= Math.floor(x1 / S); i++) for (let j = Math.floor(z0 / S); j <= Math.floor(z1 / S); j++) f(i * 4096 + j) }
   for (const [k, , p] of roads) if (k <= 6) for (let i = 0, n = p.length >> 1; i < n; i++) { const q = p[i * 2] + ',' + p[i * 2 + 1]; arms.set(q, (arms.get(q) || 0) + (i && i < n - 1 ? 2 : 1)) }
-  roads.forEach(([k, hw, p, y], id) => { if (k > 6) return; for (let i = 1, n = p.length >> 1; i < n; i++) { const s = { id, i, k, hw, ax: p[i * 2 - 2] / 10, az: p[i * 2 - 1] / 10, bx: p[i * 2] / 10, bz: p[i * 2 + 1] / 10, y: y ? (y[i] + y[i - 1]) / 20 : 0 }; s.l = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1e-3; cells(Math.min(s.ax, s.bx) - hw, Math.min(s.az, s.bz) - hw, Math.max(s.ax, s.bx) + hw, Math.max(s.az, s.bz) + hw, (c) => (grid.get(c) || grid.set(c, []).get(c)).push(s)) } })
+  roads.forEach(([k, hw0, p, y, , , W], id) => { if (k > 6) return; for (let i = 1, n = p.length >> 1; i < n; i++) { const ha = W ? W[i - 1] : hw0, hb = W ? W[i] : hw0, hw = Math.max(ha, hb, hw0), s = { id, i, k, hw, hw0, ha, hb, ax: p[i * 2 - 2] / 10, az: p[i * 2 - 1] / 10, bx: p[i * 2] / 10, bz: p[i * 2 + 1] / 10, y: y ? (y[i] + y[i - 1]) / 20 : 0 }; s.l = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1e-3; cells(Math.min(s.ax, s.bx) - hw, Math.min(s.az, s.bz) - hw, Math.max(s.ax, s.bx) + hw, Math.max(s.az, s.bz) + hw, (c) => (grid.get(c) || grid.set(c, []).get(c)).push(s)) } })
   const at = (x, z) => grid.get(Math.floor(x / S) * 4096 + Math.floor(z / S)) || []
   // Лежит ли точка на полотне другой улицы (own — свои отрезки)
-  const under = (x, z, y, own, top, pad = 0) => at(x, z).some((s) => { if (s.k > top || own(s) || Math.abs(s.y - y) > 1.5) return false; const dx = (s.bx - s.ax) / s.l, dz = (s.bz - s.az) / s.l, u = (x - s.ax) * dx + (z - s.az) * dz; return u > -pad && u < s.l + pad && Math.abs((x - s.ax) * dz - (z - s.az) * dx) < s.hw + pad })
+  // Где соседи сузили улицу, держим обычную ширину: переходы и столбы встают с запасом
+  const under = (x, z, y, own, top, pad = 0) => at(x, z).some((s) => { if (s.k > top || own(s) || Math.abs(s.y - y) > 1.5) return false; const dx = (s.bx - s.ax) / s.l, dz = (s.bz - s.az) / s.l, u = (x - s.ax) * dx + (z - s.az) * dz; return u > -pad && u < s.l + pad && Math.abs((x - s.ax) * dz - (z - s.az) * dx) < Math.max(s.hw0, s.ha + (s.hb - s.ha) * Math.max(0, Math.min(1, u / s.l))) + pad })
   const stop = new Map()
-  roads.forEach(([k, hw, p, y, one, n], id) => {
+  roads.forEach(([k, hw0, p, y, one, n, W], id) => {
     if (k > 5) return; const m = p.length >> 1, cut = []; for (let i = 0; i < m; i++) if (!i || i === m - 1 || arms.get(p[i * 2] + ',' + p[i * 2 + 1]) > 2) cut.push(i)
     for (let c = 1; c < cut.length; c++) for (const d of [1, -1]) {
       const a = cut[d > 0 ? c - 1 : c], b = cut[d > 0 ? c : c - 1], node = p[a * 2] + ',' + p[a * 2 + 1]; if ((arms.get(node) || 0) < 2) continue // два куска одной улицы встык — тоже узел: стоп-линия может уйти на второй
-      const q = [], ls = [0]; for (let i = a; ; i += d) { q.push([p[i * 2] / 10, p[i * 2 + 1] / 10, y ? y[i] / 10 : 0]); if (q.length > 1) ls.push(ls.at(-1) + Math.hypot(q.at(-1)[0] - q.at(-2)[0], q.at(-1)[1] - q.at(-2)[1])); if (i === b) break }
+      const q = [], ls = [0], hs = []; for (let i = a; ; i += d) { hs.push(W ? W[i] : hw0); q.push([p[i * 2] / 10, p[i * 2 + 1] / 10, y ? y[i] / 10 : 0]); if (q.length > 1) ls.push(ls.at(-1) + Math.hypot(q.at(-1)[0] - q.at(-2)[0], q.at(-1)[1] - q.at(-2)[1])); if (i === b) break }
       const len = ls.at(-1), lo = Math.min(a, b), hi = Math.max(a, b), own = (s) => s.id === id && s.i > lo && s.i <= hi, spot = (s, t) => { let i = 1; while (i < q.length - 1 && ls[i] < s) i++; const l = ls[i] - ls[i - 1] || 1, dx = (q[i][0] - q[i - 1][0]) / l, dz = (q[i][1] - q[i - 1][1]) / l, r = s - ls[i - 1]; return [q[i - 1][0] + dx * r + dz * t, q[i - 1][1] + dz * r - dx * t, q[i - 1][2] + ((q[i][2] - q[i - 1][2]) * r) / l, dx, dz] }
-      let edge = 0, open = false; const top = Math.min(44, len - 0.4); for (let s = 0.25, free = 0; s < top && free < 5; s += 0.5) { let hit = false; for (let e = -1; e <= 1 && !hit; e += 0.25) { const v = spot(s, e * (hw - 0.25)); hit = under(v[0], v[1], v[2], own, 5) } if (hit) (edge = s + 0.25), (free = 0); else free += 0.5; open = free > 4 }
-      const g = spot(0.01, 0), t = spot(Math.min(len, edge + 6), 0), A = { key: armKey(node, p[(a + d) * 2] + ',' + p[(a + d) * 2 + 1]), node, far: p[b * 2] + ',' + p[b * 2 + 1], k, hw, len, edge: open ? edge : Math.min(edge, len * 0.48), comes: !one || (d > 0 ? one < 0 : one > 0), one: !!one, n, open, dx: t[3], dz: t[4], x: g[0], z: g[1], flat: Math.abs(g[2]) < 0.05 && Math.abs(t[2]) < 0.3, spot, own }
+      const half = (s) => { if (!W) return hw0; let i = 1; while (i < q.length - 1 && ls[i] < s) i++; return hs[i - 1] + (hs[i] - hs[i - 1]) * Math.max(0, Math.min(1, (s - ls[i - 1]) / (ls[i] - ls[i - 1] || 1))) }
+      let edge = 0, open = false; const top = Math.min(44, len - 0.4); for (let s = 0.25, free = 0; s < top && free < 5; s += 0.5) { let hit = false; const hw = half(s); for (let e = -1; e <= 1 && !hit; e += 0.25) { const v = spot(s, e * (hw - 0.25)); hit = under(v[0], v[1], v[2], own, 5) } if (hit) (edge = s + 0.25), (free = 0); else free += 0.5; open = free > 4 }
+      const hw = Math.min(half(edge + ZEBRA), half(edge + LINE)), g = spot(0.01, 0), t = spot(Math.min(len, edge + 6), 0), A = { key: armKey(node, p[(a + d) * 2] + ',' + p[(a + d) * 2 + 1]), node, far: p[b * 2] + ',' + p[b * 2 + 1], k, hw, len, edge: open ? edge : Math.min(edge, len * 0.48), comes: !one || (d > 0 ? one < 0 : one > 0), one: !!one, n, open, dx: t[3], dz: t[4], x: g[0], z: g[1], flat: Math.abs(g[2]) < 0.05 && Math.abs(t[2]) < 0.3, spot, own }
       list.push(A); stop.set(A.key, { edge: A.edge, sig: 0, line: 0 })
     }
   })
@@ -48,4 +50,4 @@ export function junctions(roads, signals) {
 }
 export const green = (w, t) => { const c = PHASE + w.clear, q = (((t + w.shift) % (c * w.n)) + c * w.n) % (c * w.n); return q >= c * w.i && q < c * w.i + PHASE }
 // Дорога с карты в вид, понятный junctions()
-export const plain = (roads) => roads.map(([k, wd, , , p, one, n, y]) => [k, wd / 20, p, y || null, one, n])
+export const plain = (roads) => roads.map(([k, wd, , , p, one, n, y, W]) => [k, wd / 20, p, y || null, one, n, W ? W.map((v) => v / 20) : null])

@@ -279,6 +279,7 @@ export async function bakeDataBin(city, skyHu) {
     for (let j = 0; j < pd.length; j++) rPts[rp++] = pd[j]
     if (yd) for (let j = 0; j < yd.length; j++) rYs[ry++] = yd[j]
   }
+  const rHasW = new Uint8Array(nr), rWs = new Uint16Array(R.reduce((s, r) => s + (r[8] ? r[8].length : 0), 0)); for (let i = 0, o = 0; i < nr; i++) if (R[i][8]) { rHasW[i] = 1; rWs.set(R[i][8], o); o += R[i][8].length }
   deltaPairs(rPts)
   // Деревья
   const T0 = city.trees, nt = (T0.length / 3) | 0
@@ -299,7 +300,7 @@ export async function bakeDataBin(city, skyHu) {
   const demH = new Int16Array(dh)
   const meta = Buffer.from(JSON.stringify({
     skyHu, box: city.box, dem: [dnx, dnz, dx0, dz0, dx1, dz1],
-    nb, totalBVerts, nr, totalRPts, totalRY, nt, ns, sStrLen: sStr.length,
+    nb, totalBVerts, nr, totalRPts, totalRY, totalRW: rWs.length, nt, ns, sStrLen: sStr.length,
     air: city.air, lots: city.lots, malls: city.malls, marks: city.marks, temples: city.temples, chedis: city.chedis,
     names: city.names, water: city.water, greens: city.greens, walls: city.walls,
     sights: city.sights, furn: city.furn, places: city.places, yards: city.yards,
@@ -313,6 +314,7 @@ export async function bakeDataBin(city, skyHu) {
     Buffer.from(rK.buffer), Buffer.from(rWd.buffer), Buffer.from(rKind.buffer),
     Buffer.from(rId.buffer), Buffer.from(rOne.buffer), Buffer.from(rN.buffer),
     Buffer.from(rHasY.buffer), Buffer.from(rLen.buffer), Buffer.from(rPts.buffer), Buffer.from(rYs.buffer),
+    Buffer.from(rHasW.buffer), Buffer.from(rWs.buffer), Buffer.from(Uint8Array.from(R, (r) => r[9] || 0).buffer),
     Buffer.from(tXZ.buffer), Buffer.from(tH.buffer),
     Buffer.from(sXZ.buffer), Buffer.from(sA.buffer), Buffer.from(sW.buffer), sStr,
     Buffer.from(demH.buffer),

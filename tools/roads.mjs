@@ -17,10 +17,17 @@ const apart = (p, q) => p[0] > q[2] || q[0] > p[2] || p[1] > q[3] || q[1] > p[3]
 const meets = (A, B) => { if (apart(A.b, B.b)) return false; for (let i = 1; i < A.p.length; i++) for (let j = 1; j < B.p.length; j++) if (cross(A.p[i - 1], A.p[i], B.p[j - 1], B.p[j])) return true; return false }
 const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t) }
 const dense = (p, y, step) => { const P = [p[0]], Y = [y[0]]; for (let i = 1; i < p.length; i++) { const n = Math.max(1, Math.ceil(hyp(p[i], p[i - 1]) / step)); for (let j = 1; j <= n; j++) { P.push(j === n ? p[i] : p[i].map((v, k) => p[i - 1][k] + ((v - p[i - 1][k]) * j) / n)); Y.push(y[i - 1] + ((y[i] - y[i - 1]) * j) / n) } } return [P, Y] }
+import { flare } from './flare.mjs'
 export function network({ X, Z, BOX, segments, sources, water, OSM, oneway, street, solid }) {
   const line = (g) => [...g.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [X(+m[1]), Z(+m[2])]), names = [], nameId = new Map(), pieces = []
-  const tags = new Map(); for (const e of OSM) if (e.type === 'way' && e.tags.highway) tags.set(e.id, e.tags)
-  const src = new Map(sources.map((s) => [s.id, JSON.parse(s.s).filter((q) => !q.property && /^w\d/.test(q.record_id)).map((q) => ({ t: tags.get(parseInt(q.record_id.slice(1))) || {}, a: q.between?.[0] ?? 0, b: q.between?.[1] ?? 1 }))]))
+  const tags = new Map(), way = new Map(); for (const e of OSM) if (e.type === 'way' && e.tags.highway) tags.set(e.id, e.tags), way.set(e.id, e)
+  const src = new Map(sources.map((s) => [s.id, JSON.parse(s.s).filter((q) => !q.property && /^w\d/.test(q.record_id)).map((q) => ({ id: parseInt(q.record_id.slice(1)), t: tags.get(parseInt(q.record_id.slice(1))) || {}, a: q.between?.[0] ?? 0, b: q.between?.[1] ?? 1 }))]))
+  // Сколько полос едет по ходу улицы, если стороны неравны. Направление линии в Overture и в OpenStreetMap иногда разное
+  const ahead = (q, n, one, p) => {
+    const f = parseInt(q?.t['lanes:forward']), b = parseInt(q?.t['lanes:backward']), g = way.get(q?.id)?.geometry; if (one || !(f || b) || !g?.length) return 0
+    const k = f || n - b; if (k < 1 || k >= n || k * 2 === n) return 0
+    const A = [X(g[0].lon), Z(g[0].lat)], B = [X(g.at(-1).lon), Z(g.at(-1).lat)], a = p[0], e = p.at(-1); return (B[0] - A[0]) * (e[0] - a[0]) + (B[1] - A[1]) * (e[1] - a[1]) >= 0 ? k : n - k
+  }
   let jets = 0
   // ── 1. Режем на куски с одинаковыми свойствами ──
   for (const s of segments) {
@@ -31,13 +38,13 @@ export function network({ X, Z, BOX, segments, sources, water, OSM, oneway, stre
     const cuts = [...new Set([0, 1, ...fl.flatMap((f) => [f.a, f.b]), ...(k <= 5 ? sr.flatMap((f) => [f.a, f.b]) : [])])].sort((a, b) => a - b).filter((v, i, a) => !i || (v - a[i - 1]) * L > 0.3 || v === 1), runs = []
     if (cuts.length > 1 && (1 - cuts.at(-2)) * L <= 0.3 && cuts.length > 2) cuts.splice(-2, 1)
     for (let i = 1; i < cuts.length; i++) {
-      const m = (cuts[i] + cuts[i - 1]) / 2, f = fl.find((q) => m >= q.a && m <= q.b)?.f || '', t = sr.find((q) => m >= q.a && m <= q.b)?.t || {}
+      const m = (cuts[i] + cuts[i - 1]) / 2, f = fl.find((q) => m >= q.a && m <= q.b)?.f || '', o = sr.find((q) => m >= q.a && m <= q.b), t = o?.t || {}
       let n = parseInt(t.lanes) || (one ? [3, 2, 2, 1, 1, 1][k] : [4, 4, 4, 2, 2, 2][k]) || 1; n = Math.min(n, 8); const w0 = parseFloat(t.width)
-      const w = w0 >= 2 && w0 <= 40 ? w0 : k > 5 ? (s.subclass === 'driveway' ? 3 : W[s.class]) : Math.max(k <= 3 ? 4 : 3.8, n * LANE[k] + (k <= 3 ? 0.8 : 0)), q = runs.at(-1)
-      if (q && q.f === f && q.w === w && q.n === n) q.to = cuts[i]; else runs.push({ f, w, n, from: cuts[i - 1], to: cuts[i] })
+      const w = w0 >= 2 && w0 <= 40 ? w0 : k > 5 ? (s.subclass === 'driveway' ? 3 : W[s.class]) : Math.max(k <= 3 ? 4 : 3.8, n * LANE[k] + (k <= 3 ? 0.8 : 0)), q = runs.at(-1), nf = ahead(o, n, one, p)
+      if (q && q.f === f && q.w === w && q.n === n && q.nf === nf) q.to = cuts[i]; else runs.push({ f, w, n, nf, from: cuts[i - 1], to: cuts[i] })
     }
     let id = -1; if (s.nm) { if (!nameId.has(s.nm)) nameId.set(s.nm, names.push(street(s.nm)) - 1); id = nameId.get(s.nm) }
-    for (const r of runs) { const q = cut(p, l, r.from * L, r.to * L); pieces.push({ k, w: r.w, n: r.n, f: r.f, id, one, p: q, b: bounds(q), len: (r.to - r.from) * L, sub: s.subclass, kind: 0, drive: k <= 6 || k === 13 }) }
+    for (const r of runs) { const q = cut(p, l, r.from * L, r.to * L); pieces.push({ k, w: r.w, n: r.n, nf: r.nf, f: r.f, id, one, p: q, b: bounds(q), len: (r.to - r.from) * L, sub: s.subclass, kind: 0, drive: k <= 6 || k === 13 }) }
   }
   console.log('телетрапов среди пешеходных путей:', jets)
   // ── 2. Что это за мост или тоннель ──
@@ -106,13 +113,14 @@ export function network({ X, Z, BOX, segments, sources, water, OSM, oneway, stre
   for (const q of list) if (q.kind === KIND.high) q.y = lift(q); else if (q.kind === KIND.foot) q.y = q.p.map(() => FOOT); else if (q.kind === KIND.tunnel) q.y = q.p.map(() => DOWN)
   else if (q.kind === KIND.river) { const [P] = dense(q.p, q.p.map(() => 0), 8), l = lens(P); q.p = P; q.y = l.map((s) => { const t = s / l.at(-1); return CAMBER * smooth(Math.min(t, 1 - t) * 3.2) }) }
   // ── 4. Обрезаем по краю района ──
-  const E = 20, ok = ([x, z]) => x > BOX.x0 - E && x < BOX.x1 + E && z > BOX.z0 - E && z < BOX.z1 + E, roads = [], put = (q, P, Y) => { if (P.length > 1) roads.push([q.k, dm(q.w), q.kind, q.id, P.flatMap((p) => [dm(p[0]), dm(p[1])]), q.one, q.n, Y.some((v) => Math.abs(v) > 0.04) ? Y.map(dm) : 0]) }
+  const E = 20, ok = ([x, z]) => x > BOX.x0 - E && x < BOX.x1 + E && z > BOX.z0 - E && z < BOX.z1 + E, roads = [], put = (q, P, Y) => { if (P.length > 1) roads.push([q.k, dm(q.w), q.kind, q.id, P.flatMap((p) => [dm(p[0]), dm(p[1])]), q.one, q.n, Y.some((v) => Math.abs(v) > 0.04) ? Y.map(dm) : 0, 0, q.nf || 0]) }
   // Тропа без отметки моста по руслу реки — ошибка карты: кусок над водой убираем
   const river = wet.filter((w) => w.c === 'river'), afloat = ([x, z]) => river.some(({ p, b }) => { if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) return false; let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > z !== p[j][1] > z && x < ((p[j][0] - p[i][0]) * (z - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c })
   for (const q of list) if (!q.drive && !q.kind && !q.ramp && river.some((w) => !apart(q.b, w.b))) { const [P] = dense(q.p, q.p.map(() => 0), 3), runs = [[]]; for (const p of P) afloat(p) ? runs.at(-1).length && runs.push([]) : runs.at(-1).push(p); if (runs.flat().length < P.length) { q.dry = runs.filter((r) => r.length > 1) } }
   for (const q of list) { const y = q.y || q.p.map(() => 0); if (q.dry) { for (const r of q.dry) if (r.every(ok)) put(q, r, r.map(() => 0)); continue } if (q.p.every(ok)) { put(q, q.p, y); continue } if (!q.p.some(ok) && q.len < 60) continue; const [P, Y] = dense(q.p, y, 12); let a = [], b = []; P.forEach((p, i) => { if (ok(p)) (a.push(p), b.push(Y[i])); else (put(q, a, b), (a = []), (b = [])) }); put(q, a, b) }
   // Перекрёсток посреди съезда — подозрительное место, его надо посмотреть глазами
   const arms = new Map(); for (const [k, , , , p, , , y] of roads) if (k <= 6 && y) for (let i = 0; i < p.length; i += 2) if (Math.abs(y[i / 2]) > 8) { const q = p[i] + ',' + p[i + 1], a = arms.get(q) || arms.set(q, { n: 0, y: y[i / 2] }).get(q); a.n += i && i < p.length - 2 ? 2 : 1 }
+  const wide = flare(roads); roads.splice(0, roads.length, ...wide.roads)
   const n = {}; for (const r of roads) for (const c in KIND) if (KIND[c] === r[2]) n[c] = (n[c] || 0) + 1
-  return { roads, names, report: { виды: n, 'лестниц переставлено': turned, 'лестницам не нашлось места': stuck, съездов: list.filter((q) => q.ramp).length, 'пропущено подземных и лишних': gone.size, 'с числом полос из OSM': [...src.values()].flat().filter((q) => q.t.lanes).length, 'развилки на съездах': [...arms].filter(([, a]) => a.n > 2).map(([q, a]) => q.split(',').map((v) => Math.round(v / 10)) + ' y=' + a.y / 10) } }
+  return { roads, names, report: { виды: n, ...wide.report, 'лестниц переставлено': turned, 'лестницам не нашлось места': stuck, съездов: list.filter((q) => q.ramp).length, 'пропущено подземных и лишних': gone.size, 'с числом полос из OSM': [...src.values()].flat().filter((q) => q.t.lanes).length, 'развилки на съездах': [...arms].filter(([, a]) => a.n > 2).map(([q, a]) => q.split(',').map((v) => Math.round(v / 10)) + ' y=' + a.y / 10) } }
 }

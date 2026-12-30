@@ -58,25 +58,25 @@ const TURN = 3.1 // метров от конца тупика до точки р
 export function traffic(scene, city, info, count = 3200) {
   const edges = [], from = new Map(), W = [5, 6, 4.5, 2.4, 0.5, 0.6], K = (x, z) => x + ',' + z
   const cross = info.cross || junctions(plain(city.roads), city.furn.traffic_signals)
-  for (const [k, wd, kind, , pd, one, n0, yd] of city.roads) {
+  for (const [k, wd, kind, , pd, one, n0, yd, W0, nf] of city.roads) {
     if (k > 5) continue; const np = pd.length >> 1; let sIdx = 0, a = K(pd[0], pd[1])
     const pushEdge = (on, rev, i0, i1, s, e) => {
       if (!on) return; const near = (i) => K(pd[i * 2], pd[i * 2 + 1]), A = cross.stop.get(armKey(s, rev ? near(i1 - 1) : near(i0 + 1))), B = cross.stop.get(armKey(e, rev ? near(i0 + 1) : near(i1 - 1)))
-      const m = i1 - i0 + 1, pts = new Float32Array(m * 3), ls = new Float32Array(m)
+      const m = i1 - i0 + 1, pts = new Float32Array(m * 3), ls = new Float32Array(m), hs = new Float32Array(m)
       let len = 0
       for (let j = 0; j < m; j++) {
         const idx = rev ? i1 - j : i0 + j
         const x = pd[idx * 2] / 10, z = pd[idx * 2 + 1] / 10, y = yd ? yd[idx] / 10 : 0
         pts[j * 3] = x; pts[j * 3 + 1] = z; pts[j * 3 + 2] = y
         if (j) len += Math.hypot(x - pts[(j - 1) * 3], z - pts[(j - 1) * 3 + 1])
-        ls[j] = len
+        ls[j] = len; hs[j] = (W0 ? W0[idx] : wd) / 20
       }
       const lo = (m - 1) * 3, p0o = (m - 2) * 3
       const dx = pts[lo] - pts[p0o], dz = pts[lo + 1] - pts[p0o + 1], dl = Math.hypot(dx, dz) || 1
       const dx0 = pts[3] - pts[0], dz0 = pts[4] - pts[1], dl0 = Math.hypot(dx0, dz0) || 1
       const ex = pts[lo], ez = pts[lo + 1]
       const E = {
-        pts, ls, m, len: Math.max(0.05, len), hw: wd / 20, n: n0 || 1, k, kind, one: !!one, s, e, cars: [], active: -1, dead: undefined, nextPlan: null, ahead: false, behind: false, // все поля сразу: иначе движок браузера считает улицы разными и тормозит
+        pts, ls, hs, m, len: Math.max(0.05, len), hw: wd / 20, n: n0 || 1, mine: one ? n0 || 1 : nf ? (rev ? n0 - nf : nf) : Math.max(1, n0 >> 1), k, kind, one: !!one, s, e, cars: [], active: -1, dead: undefined, nextPlan: null, ahead: false, behind: false, // все поля сразу: иначе движок браузера считает улицы разными и тормозит
 
         // Где начинается и кончается сам проезд: до края перекрёстка с каждой стороны
         in: Math.min(A?.edge || 0, len * 0.45), out: Math.min(B?.edge || 0, len * 0.45), sig: B?.phase || null, halt: (B?.edge || 0) + HALT,
@@ -98,7 +98,7 @@ export function traffic(scene, city, info, count = 3200) {
     const l = E.cars, i = l.indexOf(c); if (i >= 0) { l[i] = l[l.length - 1]; l.pop() }
     if (!l.length && E.active >= 0) { const last = activeEdges.pop(); if (last !== E) { activeEdges[E.active] = last; last.active = E.active } E.active = -1 }
   }
-  const ROWS = new Map(), lanes = (E) => { const q = E.n * 2 + (E.one ? 1 : 0); if (!ROWS.has(q)) { const m = E.one ? E.n : Math.max(1, E.n >> 1); ROWS.set(q, [...Array(m)].map((_, i) => (E.one ? 1 - (2 * i + 1) / m : E.n < 2 ? 0.4 : 1 - (i + 0.5) / m) * 0.96)) } return ROWS.get(q) }
+  const ROWS = new Map(), lanes = (E) => { const q = E.n * 32 + E.mine * 2 + (E.one ? 1 : 0); if (!ROWS.has(q)) ROWS.set(q, [...Array(E.mine)].map((_, i) => (E.n < 2 && !E.one ? 0.4 : 1 - (2 * i + 1) / E.n) * 0.96)) ; return ROWS.get(q) }
   const rnd = dice(77), cars = [], kinds = Object.keys(KIND), kindCap = Object.fromEntries(kinds.map((k) => [k, 0])), cum = []; let sum = 0; for (const E of edges) cum.push((sum += E.len * W[E.k]))
   const pickKind = () => { let q = rnd(); for (const k of kinds) if ((q -= KIND[k].w) < 0) return k; return 'scooter' }
   const tmpC = new T.Color()
@@ -187,7 +187,7 @@ export function traffic(scene, city, info, count = 3200) {
     }
   }
   // Точка на улице: s метров от начала, side — доля полуширины влево от хода
-  const onEdge = (E, s, side, o) => { const l = E.ls, p = E.pts; let i = 1; while (i < l.length - 1 && l[i] < s) i++; const a = (i - 1) * 3, q = l[i] - l[i - 1] || 1, dx = (p[i * 3] - p[a]) / q, dz = (p[i * 3 + 1] - p[a + 1]) / q, r = s - l[i - 1], w = side * E.hw; o[0] = p[a] + dx * r + dz * w; o[1] = p[a + 1] + dz * r - dx * w; o[2] = dx; o[3] = dz; return o }
+  const onEdge = (E, s, side, o) => { const l = E.ls, p = E.pts; let i = 1; while (i < l.length - 1 && l[i] < s) i++; const a = (i - 1) * 3, q = l[i] - l[i - 1] || 1, dx = (p[i * 3] - p[a]) / q, dz = (p[i * 3 + 1] - p[a + 1]) / q, r = s - l[i - 1], w = side * (E.hs[i - 1] + (E.hs[i] - E.hs[i - 1]) * Math.max(0, Math.min(1, r / q))); o[0] = p[a] + dx * r + dz * w; o[1] = p[a + 1] + dz * r - dx * w; o[2] = dx; o[3] = dz; return o }
   // Дуга через перекрёсток: от края одной улицы до края другой, касаясь обеих
   const P1 = [0, 0, 0, 0], P2 = [0, 0, 0, 0], ARC = [0, 0, 0, 0], arc = (E, n, sideE, sideN, k) => { onEdge(E, E.len - E.out, sideE, P1); onEdge(n, n.in, sideN, P2); const D = P1[2] * P2[3] - P1[3] * P2[2], ex = P2[0] - P1[0], ez = P2[1] - P1[1]; let cx = (P1[0] + P2[0]) / 2, cz = (P1[1] + P2[1]) / 2; if (Math.abs(D) > 0.17) { const u = (ex * P2[3] - ez * P2[2]) / D, v = (ex * P1[3] - ez * P1[2]) / D; if (u > 0 && v < 0 && u < 60) (cx = P1[0] + P1[2] * u), (cz = P1[1] + P1[3] * u) } const q = 1 - k; ARC[0] = q * q * P1[0] + 2 * q * k * cx + k * k * P2[0]; ARC[1] = q * q * P1[1] + 2 * q * k * cz + k * k * P2[1]; ARC[2] = q * (cx - P1[0]) + k * (P2[0] - cx); ARC[3] = q * (cz - P1[1]) + k * (P2[1] - cz); return ARC }
   const pos = (c, dt, snap) => {
@@ -199,7 +199,7 @@ export function traffic(scene, city, info, count = 3200) {
     // В узкий переулок машина въезжает с широкой улицы прижатой к краю: сразу берёт ближе к середине, иначе цепляет углы домов
     if (E.n < 2 && c.side > 0.55) c.side = 0.55
     const dtSide = dt * (E.n < 2 ? 2 : 0.8); c.side += (sd - c.side) * (dtSide > 1 ? 1 : dtSide)
-    const o = c.side * E.hw; let x = ax + dx * l * t + dz * o, z = az + dz * l * t - dx * o, yaw = Math.atan2(dx, dz), quick = 7
+    const o = c.side * (E.hs[i - 1] + (E.hs[i] - E.hs[i - 1]) * (t < 0 ? 0 : t > 1 ? 1 : t)); let x = ax + dx * l * t + dz * o, z = az + dz * l * t - dx * o, yaw = Math.atan2(dx, dz), quick = 7
     // Внутри перекрёстка едем по дуге, а не по ломаной осей
     const n = c.next, leave = n && !dead(E) && n.e !== E.s && c.s > E.len - E.out, enter = !leave && c.from && c.s < E.in
     if (leave || enter) { const F = leave ? E : c.from, G = leave ? n : E, span = F.out + G.in; if (span > 1) { const r = arc(F, G, leave ? c.side : c.fromSide, leave ? goal(c) : c.side, Math.max(0, Math.min(1, (leave ? c.s - (F.len - F.out) : F.out + c.s) / span))); x = r[0]; z = r[1]; if (Math.hypot(r[2], r[3]) > 0.01) yaw = Math.atan2(r[2], r[3]); quick = 14 } } else if (c.from && c.s >= E.in) c.from = null
@@ -282,16 +282,19 @@ export function traffic(scene, city, info, count = 3200) {
 }
 
 // ── Фонари, столбы с проводами (чанки 400 м, только вблизи < 320 м), припаркованные скутеры ──
-export function street(scene, city, blocked, onRoad, level) {
+export function street(scene, city, blocked, onRoad, level, posts = []) {
+  // Река, канал, ров, пруд, бассейн: байк над водой не ставим
+  const pools = city.water.map((w) => { const p = pairs(w[1]), xs = p.map((q) => q[0]), zs = p.map((q) => q[1]); return { p, a: Math.min(...xs), b: Math.max(...xs), c: Math.min(...zs), d: Math.max(...zs) } })
+  const wet = (x, z) => pools.some((m) => { if (x < m.a || x > m.b || z < m.c || z > m.d) return false; let v = false; for (let i = 0, n = m.p.length, j = n - 1; i < n; j = i++) { const [xi, zi] = m.p[i], [xj, zj] = m.p[j]; if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) v = !v } return v })
   const L1 = [], L2 = [], L3 = [], L4 = [], pool = [], pole = [], park = [], wireCells = new Map(), r = dice(5)
   const addWire = (x0, y0, z0, x1, y1, z1) => {
     const k = Math.floor(x0 / 800) + ':' + Math.floor(z0 / 800)
     let a = wireCells.get(k); if (!a) wireCells.set(k, (a = []))
     a.push(x0, y0, z0, x1, y1, z1)
   }
-  const walk = (p, gap, start, f) => { let left = start, l; for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i]; l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 1e-3) continue; const d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; while (left < l) { f(a[0] + d[0] * left, a[1] + d[1] * left, d); left += gap } left -= l } }
-  for (const [k, wd, kind, , pd, , , yd] of city.roads) {
-    if (kind === 5 || kind === 4) continue; const p = pairs(pd), hw = wd / 20, deck = kind === 2 || kind === 3; let s = 1
+  const walk = (p, gap, start, f) => { let left = start, l; for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i]; l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 1e-3) continue; const d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; while (left < l) { f(a[0] + d[0] * left, a[1] + d[1] * left, d, i, left / l); left += gap } left -= l } }
+  for (const [k, wd, kind, , pd, one, , yd, W] of city.roads) {
+    if (kind === 5 || kind === 4) continue; const p = pairs(pd), hw = (W ? Math.max(...W) : wd) / 20, deck = kind === 2 || kind === 3; let s = 1
     if (big(k)) walk(p, k === 3 ? 38 : 31, 12, (x, z, d) => { s = -s; const h = yd ? level.deck(x, z) : 0, up = h > 0.3 && kind !== 2, pit = h < -0.3, o = hw + (up ? 0.42 : pit ? 1.12 : 0.9), X = x + d[1] * o * s, Z = z - d[0] * o * s; if (blocked(X, Z) || (kind !== 2 && kind !== 3 && onRoad(X, Z, 0.3))) return; L1.push([mat4(X, pit ? 0.1 : h, Z, Math.atan2(-d[1] * s, d[0] * s))]); if (up || pit) pool.push(mat4(x, h + 0.12, z, 0, Math.min(13, hw * 1.25))); else { const e = Math.max(2, Math.min(6, hw * 0.55)); pool.push(mat4(X - d[1] * s * e, h + 0.12, Z + d[0] * s * e, 0, Math.max(13, hw * 1.5))) } })
     // Проезды и дворовые улочки: простой столб с лампой, на той стороне, где есть место
     if (k === 6 && !deck && !yd && wd >= 30 && p.length > 1) walk(p, 42, 14, (x, z, d) => { for (const q of [1, -1]) { const o = hw + 0.45, X = x + d[1] * o * q, Z = z - d[0] * o * q; if (blocked(X, Z) || onRoad(X, Z, 0.15)) continue; L4.push([mat4(X, 0, Z, Math.atan2(-d[1] * q, d[0] * q))]); pool.push(mat4(X - d[1] * q * 1.3, 0.12, Z + d[0] * q * 1.3, 0, 8)); return } })
@@ -317,7 +320,15 @@ export function street(scene, city, blocked, onRoad, level) {
         prev = [X, Z]
       })
     }
-    if (!kind && !yd && (k === 3 || k === 4 || k === 2) && wd < 120) walk(p, 1.0, r() * 30, (x, z, d) => { if (r() > (k === 4 ? 0.05 : 0.09)) return; const q = r() < 0.5 ? 1 : -1, o = hw - 0.5, X = x + d[1] * o * q, Z = z - d[0] * o * q; park.push([mat4(X, 0.05, Z, Math.atan2(d[1] * q, -d[0] * q) + (r() - 0.5) * 0.3), [0xc3242a, 0x1d1f24, 0xe8e6e0, 0x2d62a8, 0x3a3d42][(r() * 5) | 0]]) })
+    // Байки стоят за бордюром: носом к дому, если влезают, иначе вдоль улицы. На крупной односторонней — только слева по ходу: справа разделительная
+    if (!kind && !yd && (k === 3 || k === 4 || k === 2) && wd < 120) walk(p, 1.0, r() * 30, (x, z, d, i, f) => {
+      if (r() > (k === 4 ? 0.05 : 0.09)) return; const c = [0xc3242a, 0x1d1f24, 0xe8e6e0, 0x2d62a8, 0x3a3d42][(r() * 5) | 0], turn = (r() - 0.5) * 0.3, q = one && k <= 3 ? Math.sign(one) : r() < 0.5 ? 1 : -1, edge = W ? (W[i - 1] + (W[i] - W[i - 1]) * f) / 20 : hw
+      for (const [o, half, yaw] of [[edge + 1.2, 0.95, Math.atan2(d[1] * q, -d[0] * q) + turn], [edge + 0.5, 0.35, Math.atan2(d[0] * q, d[1] * q) + turn * 0.4]]) {
+        const X = x + d[1] * o * q, Z = z - d[0] * o * q, a = Math.sin(yaw) * 0.95, b = Math.cos(yaw) * 0.95
+        if ([-1, -0.5, 0, 0.5, 0.947, 1].some((e) => blocked(X + a * e, Z + b * e) || onRoad(X + a * e, Z + b * e, e < 0 ? 0.12 : 0.32) || wet(X + a * e, Z + b * e)) || [0.31, -0.31].some((u) => { const bx = X + a * 0.421 + (b / 0.95) * u, bz = Z + b * 0.421 - (a / 0.95) * u; return blocked(bx, bz) || wet(bx, bz) }) || onRoad(X, Z, half - 0.85) || posts.some((v) => Math.abs(v[0] - X) < 7 && Math.abs(v[1] - Z) < 7)) continue
+        park.push([mat4(X, 0.05, Z, yaw), c]); return
+      }
+    })
   }
   const real = city.furn.street_lamp; for (let i = 0; i < real.length; i += 2) { L2.push([mat4(real[i] / 10, 0, real[i + 1] / 10)]); pool.push(mat4(real[i] / 10, 0.12, real[i + 1] / 10, 0, 9)) }
   for (const w of city.water) if (w[0] === 2) { const p = pairs(w[1]); p.push(p[0]); walk(p, 24, 5, (x, z, d) => { const X = x + d[1] * 1.7, Z = z - d[0] * 1.7; if (blocked(X, Z) || onRoad(X, Z, 0.6)) return; L2.push([mat4(X, 0, Z)]); pool.push(mat4(X, 0.12, Z, 0, 8)) }) }
@@ -356,7 +367,7 @@ export function street(scene, city, blocked, onRoad, level) {
   }
   pi2.instanceMatrix.needsUpdate = true
   pi2.frustumCulled = false; pi2.renderOrder = 3; scene.add(pi2)
-  return { pools: pi2, lamps: [L1, L2, L3, L4], updateWires, count: { фонари: L1.length + L2.length + L3.length + L4.length, столбы: pole.length, скутеры: park.length } }
+  return { pools: pi2, lamps: [L1, L2, L3, L4], updateWires, count: { фонари: L1.length + L2.length + L3.length + L4.length, столбы: pole.length, скутеры: park.length }, park }
 }
 
 // ── Прохожие: индексированная геометрия + запись матриц без аллокаций ──
