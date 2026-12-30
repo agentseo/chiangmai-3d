@@ -32,20 +32,22 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
   const setM = (m) => { c.mode = m; cam.near = m === 'walk' ? 0.12 : 0.5; cam.updateProjectionMatrix(); vy = 0; on.mode(m) }
   // Точка прибытия внутри здания поднимается над его крышей
   const above = ([x, y, z]) => { for (let i = 0, o; i < 8 && (o = hit(x, z, y - 1.5)); i++) y = o.h + 5; return [x, y, z] }
-  // Перелёт над улицей по точкам пути. Профиль высоты считаем заранее: крыши впереди поднимают камеру плавно
+  // Перелёт экскурсии: одна плавная дуга к следующему месту. Камера всё время смотрит на него и подлетает со стороны кадра, поэтому в конце не разворачивается
   const STEP = 4, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), gazeAt = (p, q) => [Math.atan2(p.x - q.x, p.z - q.z), Math.atan2(q.y - p.y, Math.hypot(q.x - p.x, q.z - p.z))]
-  c.ride = (way, p, t) => {
-    p = above(p); c.stopTour(); if (c.mode === 'walk') setM('fly'); vel.set(0, 0, 0); const a = cam.position
-    // Входим в путь там, где он ближе: после остановки или прогулки в сторону не возвращаемся к его началу
-    let from = 0, d0 = 1e9; way.forEach(([x, z], i) => { const d = Math.hypot(x - a.x, z - a.z); if (d < d0) { d0 = d; from = i } }); if (d0 > 400) return c.go(p, t)
-    const raw = [[a.x, a.z], ...way.slice(from), [p[0], p[2]]], l = [raw[0]]; let left = STEP
-    for (let i = 1; i < raw.length; i++) { const [x0, z0] = raw[i - 1], dx = raw[i][0] - x0, dz = raw[i][1] - z0, q = Math.hypot(dx, dz); for (; left <= q; left += STEP) l.push([x0 + (dx * left) / q, z0 + (dz * left) / q]); left -= q } l.push(raw.at(-1))
-    const n = l.length, mean = (f, w) => (i) => { const r = Math.min(w, i, n - 1 - i); let s = 0; for (let j = i - r; j <= i + r; j++) s += f(j); return s / (2 * r + 1) }
-    const sx = mean((i) => l[i][0], 6), sz = mean((i) => l[i][1], 6), P = l.map((_, i) => new T.Vector3(sx(i), 0, sz(i))), high = n * STEP > 900 ? 45 : 24, side = Math.min(n / 2, 20)
-    const need = P.map((v, i) => { const o = hit(v.x, v.z, 0), k = ease(Math.min(1, i / side)), m = ease(Math.min(1, (n - 1 - i) / side)), y = i < n / 2 ? a.y + (Math.max(high, a.y * 0.25) - a.y) * k : p[1] + (high - p[1]) * m; return o ? Math.max(y, o.h + 4) : y })
-    const top = need.map((_, i) => { const r = Math.min(7, i, n - 1 - i); let m = need[i]; for (let j = i - r; j <= i + r; j++) m = Math.max(m, need[j]); return m }), sy = mean((i) => top[i], 7); P.forEach((v, i) => (v.y = sy(i))); P[0].copy(a); P[n - 1].set(...p)
-    const e0 = new T.Euler().setFromQuaternion(cam.quaternion, 'YXZ'), q = P[n - 1]
-    flight = { ride: P, yaw: e0.y, pitch: e0.x, wy: 0, wx: 0, over: 0, gaze1: gazeAt(q, new T.Vector3(...t)), k: calm ? 1 : 0, sec: clamp((n * STEP) / 45, 5, 38) }
+  c.ride = (p, t) => {
+    p = above(p); c.stopTour(); if (c.mode === 'walk') setM('fly'); vel.set(0, 0, 0); const a = cam.position, T1 = new T.Vector3(...t), far = Math.hypot(p[0] - a.x, p[2] - a.z); if (far < 12 || far > 5000) return c.go(p, t)
+    const bx = p[0] - t[0], bz = p[2] - t[2], bl = Math.hypot(bx, bz) || 1, back = Math.min(far * 0.4, 170), qx = p[0] + (bx / bl) * back, qz = p[2] + (bz / bl) * back, sx = (qz - a.z) / (Math.hypot(qx - a.x, qz - a.z) || 1), sz = (a.x - qx) / (Math.hypot(qx - a.x, qz - a.z) || 1)
+    // Вторая опора дуги — позади кадра. Если прямая идёт над самим местом, обходим его стороной: берём дугу, на которой взгляд меньше всего крутится
+    let l = null, best = 1e9; for (const off of [0, 70, -70, 150, -150, 240, -240]) {
+      const X = [a.x, a.x + (qx - a.x) * 0.4 + sx * off, qx + sx * off * 0.6, p[0]], Z = [a.z, a.z + (qz - a.z) * 0.4 + sz * off, qz + sz * off * 0.6, p[2]], at = (w, k) => { const m = 1 - k; return m * m * m * w[0] + 3 * m * m * k * w[1] + 3 * m * k * k * w[2] + k * k * k * w[3] }
+      const r = [[a.x, a.z]]; let left = STEP, x0 = a.x, z0 = a.z; for (let i = 1; i <= 400; i++) { const x = at(X, i / 400), z = at(Z, i / 400), q = Math.hypot(x - x0, z - z0); for (; left <= q; left += STEP) r.push([x0 + ((x - x0) * left) / q, z0 + ((z - z0) * left) / q]); left -= q; x0 = x; z0 = z } r.push([p[0], p[2]])
+      let turn = 0; for (let i = 1, y0 = null; i < r.length; i++) { const y = Math.atan2(r[i][0] - t[0], r[i][1] - t[2]); if (y0 !== null) turn = Math.max(turn, Math.abs(wrap(y - y0))); y0 = y } const cost = turn * 20 + r.length * STEP / far * 0.6; if (cost < best) (best = cost), (l = r)
+    }
+    const n = l.length, mean = (f, w) => (i) => { const r = Math.min(w, i, n - 1 - i); let s = 0; for (let j = i - r; j <= i + r; j++) s += f(j); return s / (2 * r + 1) }, rise = clamp(far * 0.09, 8, 85), wide = clamp(Math.round(n / 7), 4, 22)
+    // Высота: пологий горб, а дом на пути приподнимает его заранее
+    const need = l.map(([x, z], i) => { const q = i / (n - 1), y = a.y + (p[1] - a.y) * ease(q) + rise * Math.sin(Math.PI * q), o = hit(x, z, 0); return o ? Math.max(y, o.h + 4) : y }), top = need.map((_, i) => { const r = Math.min(wide, i, n - 1 - i); let m = need[i]; for (let j = i - r; j <= i + r; j++) m = Math.max(m, need[j]); return m }), y1 = mean((i) => top[i], wide), P = l.map(([x, z], i) => new T.Vector3(x, y1(i), z)); P[0].copy(a); P[n - 1].set(...p)
+    const e0 = new T.Euler().setFromQuaternion(cam.quaternion, 'YXZ')
+    flight = { ride: P, aim: T1, yaw: e0.y, pitch: e0.x, wy: 0, wx: 0, over: 0, gaze1: gazeAt(P[n - 1], T1), k: calm ? 1 : 0, sec: clamp((n * STEP) / 68, 4, 40) }
   }
   // Разгон и торможение по пятой части времени, между ними ровный ход
   const glide = (k) => (k < 0.2 ? (k * k) / 0.32 : k > 0.8 ? 1 - ((1 - k) * (1 - k)) / 0.32 : (k - 0.1) / 0.8), along = (P, s, out) => { const i = clamp(Math.floor(s), 0, P.length - 2); return out.lerpVectors(P[i], P[i + 1], clamp(s - i, 0, 1)) }
@@ -70,9 +72,9 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
     const p = cam.position
     if (c.tour) { const n = tourPath.length; tk += dt; let i = 0, a = tk; while (a > tourPath[i % n][2]) a -= tourPath[i++ % n][2]; const P = (j) => tourPath[(j + n * 9) % n], k = a / P(i)[2], cr = (w) => new T.CatmullRomCurve3([P(i - 1)[w], P(i)[w], P(i + 1)[w], P(i + 2)[w]].map((v) => new T.Vector3(...v)), false, 'centripetal').getPoint((1 + ease(k)) / 3); p.copy(cr(0)); const o = hit(p.x, p.z, p.y - 6); if (o) p.y = o.h + 6; cam.lookAt(cr(1)); return }
     if (flight?.ride) {
-      const f = flight, P = f.ride, n = P.length - 1; f.k = Math.min(1, f.k + dt / f.sec); const s = glide(f.k) * n; along(P, s, p); along(P, Math.min(n, s + 14), tgt); tgt.y = Math.min(tgt.y, p.y) - 7
-      // Взгляд догоняет цель с ограниченной скоростью: впереди — улица, в последние секунды — само место
-      const g = (1 - f.k) * f.sec < 3 ? f.gaze1 : gazeAt(p, tgt), follow = (d, w, top) => w + (clamp(d * 2.6, -top, top) - w) * (1 - Math.exp(-dt * 7)), dy = wrap(g[0] - f.yaw), dx = g[1] - f.pitch
+      const f = flight, P = f.ride, n = P.length - 1; f.k = Math.min(1, f.k + dt / f.sec); const s = glide(f.k) * n; along(P, s, p)
+      // Взгляд догоняет место с ограниченной скоростью
+      const g = gazeAt(p, f.aim), follow = (d, w, top) => w + (clamp(d * 2.6, -top, top) - w) * (1 - Math.exp(-dt * 7)), dy = wrap(g[0] - f.yaw), dx = g[1] - f.pitch
       f.wy = follow(dy, f.wy, 1.25); f.wx = follow(dx, f.wx, 0.8); f.yaw += f.wy * dt; f.pitch = clamp(f.pitch + f.wx * dt, -1.5, 1.5); if (f.k >= 1) f.over += dt
       const done = f.k >= 1 && (calm || f.over > 5 || (Math.abs(dy) < 0.006 && Math.abs(dx) < 0.006)); if (calm) [f.yaw, f.pitch] = f.gaze1
       cam.rotation.set(f.pitch, f.yaw, 0, 'YXZ'); if (done) { flight = null; sync() } return

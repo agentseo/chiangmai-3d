@@ -40,13 +40,12 @@ export function walks({ scene, ctl, level, all, card, hideCard, openMap, map, to
     $('#next span').replaceChildren(...(last ? [t('others')] : [el('i', { textContent: t('next') + ': ' }), nameOf(place(w.on, w.i + 1))])); $('#next small').textContent = last ? '' : far(leg(w.on, w.i).m)
     $('#aloud').hidden = !voice(); $('#fold').setAttribute('aria-expanded', !box.classList.contains('fold')); $('#fold').setAttribute('aria-label', t('fold'))
   }
-  // how: ride — над улицей, go — напрямую, set — сразу в кадр, stay — камера на месте (пришёл пешком или открыл ссылку с камерой)
+  // how: ride — плавной дугой, go — напрямую, set — сразу в кадр, stay — камера на месте (пришёл пешком или открыл ссылку с камерой)
   const step = (i, how = 'ride') => {
-    const was = w.i, id = w.on; w.i = i; sheet(''); card(place(id, i)); foot(); speak(); map().touch(); const [p, q] = view(id, i)
+    const id = w.on; w.i = i; sheet(''); card(place(id, i)); foot(); speak(); map().touch(); const [p, q] = view(id, i)
     if (how === 'stay') return
     if (how === 'set') return ctl.look(p, q)
-    const l = Math.abs(i - was) !== 1 || how !== 'ride' ? null : i > was ? leg(id, was).p : leg(id, i).p.slice().reverse()
-    l ? ctl.ride(l, p, q) : ctl.go(p, q)
+    how === 'ride' ? ctl.ride(p, q) : ctl.go(p, q)
   }
   // Второе «Начать» до загрузки первого отменяет первое
   let turn = 0; const begin = async (id, i = 0, how = 'go') => { const no = ++turn; await load(); if (no !== turn) return; if (w.on) end(); stopOther(); w.on = id; w.i = i; box.classList.remove('fold'); trail(id); step(i, how) }
