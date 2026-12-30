@@ -11,7 +11,7 @@ const fps = +process.argv[2] || 30, sec = +process.argv[3] || 4
 const city = JSON.parse(zlib.gunzipSync(fs.readFileSync('web/city.bin'))), B = city.buildings, nb = B.length, bOff = new Uint32Array(nb + 1); B.forEach((b, i) => { bOff[i + 1] = bOff[i] + b[5].length })
 const pairs = (a) => { const r = []; for (let i = 0; i < a.length; i += 2) r.push([a[i] / 10, a[i + 1] / 10]); return r }
 const { hit } = buildHitGrid({ nb, bCoords: Int32Array.from(B.flatMap((b) => b[5])), bOff, bHd: Uint16Array.from(B.map((b) => b[0])) }, [...solids(city), ...markSolids(city), ...city.malls.map((m) => [m[1] / 10, pairs(m[2])])])
-const arms = new Map(); for (const r of city.roads) if (r[0] <= 6) for (let i = 0, n = r[4].length / 2; i < n; i++) { const k = r[4][i * 2] + ',' + r[4][i * 2 + 1]; arms.set(k, (arms.get(k) || 0) + (i && i < n - 1 ? 2 : 1)) }
+const arms = (await import('../src/junctions.js')).armsOf((await import('../src/junctions.js')).plain(city.roads))
 const cars = traffic(new T.Scene(), city, { arms }, +process.argv[4] || 16000), bad = new Map(); let n = 0, t = 0
 // Машины едут плавно только вблизи камеры (440 м), поэтому обходим весь город сеткой
 const spots = [], [X0, Z0, X1, Z1] = city.box; for (let x = X0 + 300; x < X1; x += 600) for (let z = Z0 + 300; z < Z1; z += 600) spots.push([x, z])

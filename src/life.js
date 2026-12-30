@@ -85,7 +85,7 @@ export function traffic(scene, city, info, count = 3200) {
         pts, ls, hs, m, len: Math.max(0.05, len), hw: wd / 20, n: n0 || 1, mine: one ? n0 || 1 : nf ? (rev ? n0 - nf : nf) : Math.max(1, n0 >> 1), k, kind, one: !!one, s, e, cars: [], active: -1, dead: undefined, nextPlan: null, ahead: false, behind: false, // все поля сразу: иначе движок браузера считает улицы разными и тормозит
 
         // Где начинается и кончается сам проезд: до края перекрёстка с каждой стороны
-        in: Math.min(A?.edge || 0, len * 0.45), out: Math.min(B?.edge || 0, len * 0.45), sig: B?.phase || null, halt: (B?.edge || 0) + HALT,
+        in: Math.min(A?.edge || 0, len * 0.45), out: Math.min(B?.edge || 0, len * 0.45), sig: B?.phase || null, halt: B?.halt ?? (B?.edge || 0) + HALT,
         outX: dx / dl, outZ: dz / dl, inX: dx0 / dl0, inZ: dz0 / dl0,
       }
       edges.push(E); (from.get(s) || from.set(s, []).get(s)).push(E)
@@ -101,7 +101,7 @@ export function traffic(scene, city, info, count = 3200) {
   const activeEdges = []
   const addCarToEdge = (E, c) => { if (!E.cars.length) { E.active = activeEdges.length; activeEdges.push(E) } E.cars.push(c) }
   const remCarFromEdge = (E, c) => {
-    const l = E.cars, i = l.indexOf(c); if (i >= 0) { l[i] = l[l.length - 1]; l.pop() }
+    const l = E.cars, i = l.indexOf(c); if (i >= 0) l.splice(i, 1) // порядок сохраняем: по нему ищут последнюю в ряду
     if (!l.length && E.active >= 0) { const last = activeEdges.pop(); if (last !== E) { activeEdges[E.active] = last; last.active = E.active } E.active = -1 }
   }
   const ROWS = new Map(), lanes = (E) => { const q = E.n * 32 + E.mine * 2 + (E.one ? 1 : 0); if (!ROWS.has(q)) ROWS.set(q, [...Array(E.mine)].map((_, i) => (E.n < 2 && !E.one ? 0.4 : 1 - (2 * i + 1) / E.n) * 0.96)) ; return ROWS.get(q) }
@@ -147,7 +147,7 @@ export function traffic(scene, city, info, count = 3200) {
   // В какой ряд следующей улицы она попадёт
   const goal = (c) => { const l = lanes(c.next); return l[c.turn < 0 ? 0 : c.turn > 0 ? l.length - 1 : Math.min(c.lane, l.length - 1)] }
   // Куда свернёт машина, решаем заранее: она успевает занять нужный ряд
-  const plan = (c) => { const E = c.E, n = nextEdge(E); c.next = n; c.turn = 0; if (!n) return; const d = n.inX * E.outX + n.inZ * E.outZ, w = E.outX * n.inZ - E.outZ * n.inX; if (d < 0.8) c.turn = w < 0 ? -1 : 1; if (n.e !== E.s) { const m = lanes(E).length; if (c.turn < 0) c.lane = 0; else if (c.turn > 0) c.lane = m - 1 } }
+  const plan = (c) => { const E = c.E, n = nextEdge(E); c.next = n; c.turn = 0; if (!n) return; const d = n.inX * E.outX + n.inZ * E.outZ, w = E.outX * n.inZ - E.outZ * n.inX; if (d < 0.8 && E.nextPlan.o.length > 1) c.turn = w < 0 ? -1 : 1; /* выезд один — это изгиб улицы, а не поворот: каждый едет в своём ряду */ if (n.e !== E.s) { const m = lanes(E).length; if (c.turn < 0) c.lane = 0; else if (c.turn > 0) c.lane = m - 1 } }
   // Последняя машина в том ряду следующей улицы, куда едет эта
   const tail = (c) => { const l = c.next.cars, g = goal(c); for (let j = l.length - 1; j >= 0 && j > l.length - 9; j--) if (l[j] !== c && Math.abs(l[j].side - g) * c.next.hw < 1.9) return l[j]; return null }
   // Встанет ли машина целиком за перекрёстком — вместе с теми, кто уже проехал стоп-линию перед ней
@@ -171,15 +171,19 @@ export function traffic(scene, city, info, count = 3200) {
           const o = l[j]
           if (Math.abs(o.side - c.side) * hw < (isSc || o.k === 'scooter' ? 0.9 : 1.9)) { gap = o.s - c.s - (o.len + c.len) * 0.5 - 1; break }
         }
+        const head = gap > 1e8 // впереди на этой улице никого
         // Первый в ряду смотрит, есть ли место за перекрёстком
         if (gap > 1e8 && c.next && elen - c.s < 40 && c.idle < 8 && !c.go) { const o = tail(c); if (o) gap = elen - c.s + o.s - (o.len + c.len) * 0.5 - 1 }
         if (E.sig) {
           const d = elen - E.halt - c.len * 0.5 - c.s, late = c.v * c.v > 6 * d // late — спокойно уже не остановиться
           if (d > -0.05) {
+            if (stop) c.go = false
             // На жёлтый проезжает тот, кто уже не остановится, но до красного линию минует, и никто ему не мешает. На зелёный не выезжаем, если за перекрёстком нет места: иначе встанем на переходе
-            if (stop ? !(light === 1 && late && c.v * left > d + 2 && gap > d + 2) : d < 40 && c.next && !late && !c.go && (c.idle < 8 || !(c.go = true)) && !room(c, l, i, elen - E.halt - c.len * 0.5)) gap = Math.min(gap, Math.max(0, d))
+            if (stop ? !(light === 1 && late && c.v * left > d + 2 && gap > d + 2) : d < 40 && c.next && !late && !c.go && !room(c, l, i, elen - E.halt - c.len * 0.5) && !(head && c.idle >= 8 && (c.go = true))) gap = Math.min(gap, Math.max(0, d))
           } else if (light === 0 && c.v < 1.5 && c.s + c.len * 0.5 < elen - E.out) gap = 0 // застряла за линией до красного: на перекрёсток уже не выезжает
         }
+        // Следующий кусок улицы короткий, а в конце светофор: смотрим на него заранее, иначе не затормозить
+        if (c.next?.sig && c.next.len < 25 && elen - c.s < 40) { const n = c.next, d = elen - c.s + n.len - n.halt - c.len * 0.5, l2 = lightOf(n.sig, t); if (l2 < 2 && !(l2 === 1 && c.v * c.v > 6 * d && c.v * leftOf(n.sig, t) > d + 2 && gap > d + 2)) gap = Math.min(gap, Math.max(0, d)) }
         if (!c.next && elen - c.s < 60) plan(c)
         let want = c.vmax * slowK
         if (dead(E)) { if (c.s > elen - 10) want = Math.min(want, 2.5) } else if (c.next && elen - c.s < E.out + 8) want = Math.min(want, c.turn ? 4.5 : 8)

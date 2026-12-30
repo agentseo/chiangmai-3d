@@ -1,5 +1,5 @@
 // Воркер: сборка геометрии домов (800 м чанки + дальний LOD1), дорог (1800 м) и растра карты вне главного потока.
-import { junctions } from './junctions.js'
+import { junctions, armsOf } from './junctions.js'
 import { hipRoof } from './roofs.js'
 
 const CH = 750, BAY = 4, FLOOR = 3.3, L_PLAIN = 13
@@ -472,7 +472,7 @@ function buildBuildings(msg) {
 function buildRoads(msg) {
   const { nr, rK, rWd, rKind, rLen, rHasY, rPts, rYs, rOne, rN, rHasW, rWs, rNf, signals } = msg
   const big = (k) => k <= 3
-  const arms = new Map(), mainAt = new Set(), net = []
+  const mainAt = new Set(), net = []
 
   // Проход 1: перекрёстки и главные узлы
   let rp = 0
@@ -486,7 +486,6 @@ function buildRoads(msg) {
     if (k <= 6) {
       for (let i = 0; i < l; i++) {
         const key = rPts[rp + i * 2] + ',' + rPts[rp + i * 2 + 1]
-        arms.set(key, (arms.get(key) || 0) + (i === 0 || i === l - 1 ? 1 : 2))
         if (k <= 3) mainAt.add(key)
       }
     }
@@ -494,7 +493,7 @@ function buildRoads(msg) {
     if (rHasY[r]) ry += l
   }
 
-  const cross = junctions(net, signals)
+  const cross = junctions(net, signals), arms = armsOf(net)
   const RCH = 1400
   const mk = () => {
     const m = new Map(), discs = new Map()
@@ -600,8 +599,8 @@ function buildRoads(msg) {
       const last = i === l - 1
       if (last || cut(i)) {
         const to = node(i)
-        // Край перекрёстка в полуметрах и что на нём нарисовано: 1 — переход и стоп-линия, 2 — только переход
-        const side = (on, a, b) => { const q = on ? cross.stop.get(dmKey(a) + '|' + dmKey(b)) : null; return q && (big(k) || q.sig) ? Math.max(1, Math.min(120, Math.round(q.edge * 2))) + 128 * (q.sig ? (q.line ? 1 : 2) : 0) : 0 }
+        // Край перекрёстка в полуметрах и что на нём нарисовано: 1 — переход и стоп-линия, 2 — только переход, 3 — только стоп-линия в метре от края
+        const side = (on, a, b) => { const q = on ? cross.stop.get(dmKey(a) + '|' + dmKey(b)) : null; return q && (big(k) || q.sig) ? Math.max(1, Math.min(120, Math.round(q.edge * 2))) + 128 * (q.sig ? [2, 1, 3][q.line] : 0) : 0 }
         ribbon(buf, run, W ? W.slice(start, i + 1) : hw, y, big(k) ? (one ? 2 : split) : (from && lit(start, start + 1)) || (to && lit(i, i - 1)) ? (one ? 2 : 1) : 0, (big(k) ? n || 1 : 1) + (k <= 2 ? 0.5 : 0) + 16 * side(to, i, i - 1), side(from, start, start + 1), ryA, from ? 0 : 9, to ? 0 : 9, crown)
         layer.addDisc(run[0][0], run[0][1], half(start), y + ryA[0], half(start), 0, crown)
         layer.addDisc(run[run.length - 1][0], run[run.length - 1][1], half(i), y + ryA[ryA.length - 1], half(i), 0, crown)
