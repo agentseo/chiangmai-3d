@@ -1,6 +1,7 @@
 // Собирает реальные данные в web/city.bin и web/ground.jpg.
 // Метры от центра Старого города, в файле — дециметры целыми числами.
 import fs from 'node:fs'
+import { seen as onPhoto } from './street.mjs'
 import zlib from 'node:zlib'
 import proj4 from 'proj4'
 import sharp from 'sharp'
@@ -320,22 +321,36 @@ for (const f of load('infrastructure')) if (furn[f.class]) { const m = f.g.match
 { const seen = new Set(), l = []; for (const e of OSM) if (e.tags.highway === 'street_lamp' && e.lat) furn.street_lamp.push(dm(X(e.lon)), dm(Z(e.lat))); for (let i = 0; i < furn.street_lamp.length; i += 2) { const [x, z] = furn.street_lamp.slice(i, i + 2), k = Math.round(x / 12) + ':' + Math.round(z / 12); if (!seen.has(k)) (seen.add(k), l.push(x, z)) } furn.street_lamp = l }
 // ── Вывески: настоящее заведение -> ближайшая стена, которая смотрит на улицу ──
 const bcell = new Map(); out.forEach((b, i) => { const q = Math.floor(b.cx / 25) + ':' + Math.floor(b.cz / 25); (bcell.get(q) || bcell.set(q, []).get(q)).push(i) })
-const signs = []
-for (const p of load('place')) {
+const signs = [], SEVEN = /^(7[\s/-]*(eleven|11)|เซเว่น)/i, isSeven = (p) => SEVEN.test(p.nm || ''), spot = (p) => { const m = p.g.match(/POINT \(([\d.]+) ([\d.]+)/); return m && [X(+m[1]), Z(+m[2])] }
+// Ближайшая стена, которая смотрит на улицу
+const wall = (x, z) => {
+  let best = null
+  for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of bcell.get(Math.floor(x / 25) + i + ':' + (Math.floor(z / 25) + j)) || []) { const r = out[k].r; for (let e = 0; e < r.length; e++) { const a = r[e], b = r[(e + 1) % r.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 2.6) continue; const [d] = seg(x, z, [...a, ...b]); if (d > 14) continue; const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, nr = nearRoad(mx, mz); const nx = (b[1] - a[1]) / l, nz = -(b[0] - a[0]) / l; const facing = nr[1] !== undefined ? (nr[1] - mx) * nx + (nr[2] - mz) * nz : -1; if (facing <= 0) continue; const score = d + nr[0] * 0.8; if (!best || score < best.s) best = { s: score, a, b, l, nx, nz, k } } }
+  return best && best.s <= 26 ? best : null
+}
+// 7-Eleven: в Overture не все, недостающие берём из OSM. Две записи об одном магазине (ближе 25 м) — одна вывеска; место, где вывеску повесить некуда, соседей не вытесняет
+const stores = load('place'), own7 = [], twin = new Set(); for (const p of stores.filter((p) => isSeven(p) && p.confidence >= 0.6 && p.nm.length <= 34).sort((a, b) => (b.cat === 'convenience_store') - (a.cat === 'convenience_store'))) { const q = spot(p); if (!q || !wall(...q)) continue; own7.some((o) => Math.hypot(o[0] - q[0], o[1] - q[1]) < 25) ? twin.add(p) : own7.push(q) }
+const more7 = OSM.filter((e) => e.tags.shop === 'convenience' && [e.tags.name, e.tags['name:en'], e.tags.brand].some((n) => SEVEN.test(n || ''))).map((e) => (e.geometry ? [e.geometry.reduce((s, q) => s + q.lon, 0) / e.geometry.length, e.geometry.reduce((s, q) => s + q.lat, 0) / e.geometry.length] : [e.lon, e.lat])).filter(([lon, lat]) => { const x = X(lon), z = Z(lat); if (x < BOX.x0 || x > BOX.x1 || z < BOX.z0 || z > BOX.z1 || own7.some((o) => Math.hypot(o[0] - x, o[1] - z) < 40) || !wall(x, z)) return false; own7.push([x, z]); return true })
+for (const p of [...stores.filter((p) => !twin.has(p)), ...more7.map(([lon, lat]) => ({ nm: '7-Eleven', cat: 'convenience_store', confidence: 1, g: `POINT (${lon} ${lat})` }))]) {
   if (!p.nm || p.confidence < 0.6 || p.nm.length > 34) continue
   const m = p.g.match(/POINT \(([\d.]+) ([\d.]+)/); if (!m) continue
-  const x = X(+m[1]), z = Z(+m[2]); let best = null
-  for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const k of bcell.get(Math.floor(x / 25) + i + ':' + (Math.floor(z / 25) + j)) || []) { const r = out[k].r; for (let e = 0; e < r.length; e++) { const a = r[e], b = r[(e + 1) % r.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 2.6) continue; const [d] = seg(x, z, [...a, ...b]); if (d > 14) continue; const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, nr = nearRoad(mx, mz); const nx = (b[1] - a[1]) / l, nz = -(b[0] - a[0]) / l; const facing = nr[1] !== undefined ? (nr[1] - mx) * nx + (nr[2] - mz) * nz : -1; if (facing <= 0) continue; const score = d + nr[0] * 0.8; if (!best || score < best.s) best = { s: score, a, b, l, nx, nz, k } } }
+  const x = X(+m[1]), z = Z(+m[2]), best = wall(x, z)
   // Дом Deaf Shop собран по фото вместе с вывеской: доску не вешаем, в поиске место остаётся
   if (p.nm === 'Deaf Shop') { signs.push([p.nm, dm(202), dm(694.7), -134, 60, p.cat || '']); continue }
   // 4Seas тоже собран по фото: место в поиске — у зелёной маркизы над входом
   if (p.nm === '4seas Nimman') { signs.push([p.nm, dm(-2187), dm(-822.2), -172, 60, p.cat || '']); continue }
-  if (!best || best.s > 26) continue
+  if (!best) continue
   const t = Math.max(1.6 / best.l, Math.min(1 - 1.6 / best.l, ((x - best.a[0]) * (best.b[0] - best.a[0]) + (z - best.a[1]) * (best.b[1] - best.a[1])) / best.l ** 2))
   // Вместе с шириной храним высоту свеса крыши: вывеска не должна протыкать скат
   const own = out[best.k], tilt = own.mat === 2 ? 0.32 : 0.66, eave = Math.min(100, own.pitched ? Math.max(2.5, own.h - own.o.d * 0.5 * tilt * 0.6) - 0.3 * tilt : own.h)
   signs.push([p.nm, dm(best.a[0] + (best.b[0] - best.a[0]) * t), dm(best.a[1] + (best.b[1] - best.a[1]) * t), Math.round(Math.atan2(best.nx, best.nz) * 100), Math.min(60, dm(best.l * 0.8)) + (dm(eave) << 6), p.cat || ''])
 }
+// ── Высокие вывески у дороги (src/totems.js) ── [вид, x, z, направление, есть ли на снимке, свес крыши у 7-Eleven]
+furn.totems = signs.filter((s) => SEVEN.test(s[0])).map((s) => [0, s[1] / 10, s[2] / 10, s[3] / 100, (s[4] >> 6) / 10])
+{ const done = []; for (const [x, z, c] of [...fuels].sort((a, b) => !!b[2] - !!a[2])) { if (x < BOX.x0 || x > BOX.x1 || z < BOX.z0 || z > BOX.z1 || done.some((q) => Math.hypot(q[0] - x, q[1] - z) < 40)) continue; done.push([x, z]); furn.totems.push([c ? BRAND.findIndex((b) => b[1] === c) + 2 : 1, +x.toFixed(1), +z.toFixed(1), 0]) } }
+for (const e of OSM) if (e.tags.advertising === 'billboard') { if (e.lat) { furn.totems.push([21, +X(e.lon).toFixed(1), +Z(e.lat).toFixed(1), 0]); continue } const [a, b] = [xy(e.geometry)[0], xy(e.geometry).at(-1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.floor(l / 12.3)), yaw = Math.atan2(b[1] - a[1], a[0] - b[0]); for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; furn.totems.push([20, +(a[0] + (b[0] - a[0]) * t).toFixed(1), +(a[1] + (b[1] - a[1]) * t).toFixed(1), +yaw.toFixed(3)]) } }
+furn.totems = furn.totems.map(([k, x, z, yaw, eave]) => [k, x, z, yaw, onPhoto(x, z), ...(eave ? [eave] : [])]); // 1 — высокая вывеска есть на уличном снимке, −1 — её там нет
+console.log('7-Eleven: вывесок', furn.totems.filter((t) => !t[0]).length, 'из', own7.length, 'мест; заправок', furn.totems.filter((t) => t[0] && t[0] < 20).length)
 // ── Поиск ──
 const seen = new Set(), places = []
 // В Викиданных точка Первой церкви стоит на реке; дом на карте — на восточном берегу

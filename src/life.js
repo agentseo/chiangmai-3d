@@ -444,6 +444,7 @@ export function people(scene, city, blocked, level, count = 140) {
 }
 
 // ── Вывески: пространственная сетка 120 м + порционная отрисовка и частичная загрузка тайлов 256x64 на GPU ──
+const SEVEN = /^(7[\s/-]*(eleven|11)|เซเว่น)/i // категории в готовых данных нет, узнаём по имени
 export function signs(scene, list, renderer = null) {
   const N = 256, CELL = 120
   const taken = new Map(), all = [], grid = new Map()
@@ -455,13 +456,13 @@ export function signs(scene, list, renderer = null) {
     const top = (w >> 6) / 10, W = Math.min((w & 63) / 10, 1.3 + name.length * 0.24), h = Math.min(0.95, W * 0.3, top - 1.8), yaw = a / 100
     const sx = x / 10 + Math.sin(yaw) * 0.21, sz = z / 10 + Math.cos(yaw) * 0.21, sy = Math.min(3.25, top - h / 2 - 0.05) + n * 0.98
     if (sy + h / 2 > top || h < 0.35) continue; taken.set(k, n + 1)
-    const obj = { name, cat, x: sx, z: sz, y: sy, yaw, W, h, m: mat4(sx, sy, sz, yaw, W, h, 0.14) }
+    const obj = { name, cat, x: sx, z: sz, y: sy, yaw, W, h, seven: SEVEN.test(name), m: mat4(sx, sy, sz, yaw, W, h, 0.14) }
     all.push(obj)
     const ck = Math.floor(sx / CELL) * 4096 + Math.floor(sz / CELL)
     const cell = grid.get(ck); if (cell) cell.push(obj); else grid.set(ck, [obj])
   }
   const PAL = [['#b3261e', '#fff4d6'], ['#0f5132', '#f6f2df'], ['#1d3557', '#ffffff'], ['#f3ead7', '#3a2415'], ['#e0a21b', '#2a1a08'], ['#16181d', '#ffd27a'], ['#ffffff', '#b3261e'], ['#5b2a6b', '#ffe9c9'], ['#0b7285', '#ffffff'], ['#fbf7ee', '#14532d']]
-  const pal = (s) => { let h = 7; for (const q of s.name) h = (h * 31 + q.charCodeAt(0)) >>> 0; return PAL[h % PAL.length] }
+  const pal = (s) => { if (s.seven) return ['#ffffff', '#0f8a4c']; let h = 7; for (const q of s.name) h = (h * 31 + q.charCodeAt(0)) >>> 0; return PAL[h % PAL.length] }
   const boardM = patch(new T.MeshStandardMaterial({ roughness: 0.6 }), 'board', { fragment: { emissivemap_fragment: ' totalEmissiveRadiance+=diffuseColor.rgb*night*.6;' } })
   lod(scene, 'board', boardM, all.map((s) => [s.m, pal(s)[0]]), [[650, new T.BoxGeometry(1, 1, 1)]])
   // Основная текстура 2048x2048 выделяется на GPU 1 раз; новые таблички дорисовываем через маленький 256x64 буфер и copyTextureToTexture
@@ -481,7 +482,8 @@ export function signs(scene, list, renderer = null) {
   const drawTile = (s, i) => {
     const [bg, fg] = pal(s)
     tc.fillStyle = bg; tc.fillRect(0, 0, 256, 64)
-    tc.strokeStyle = fg; tc.globalAlpha = 0.5; tc.lineWidth = 2; tc.strokeRect(4, 4, 248, 56); tc.globalAlpha = 1
+    tc.strokeStyle = fg; tc.globalAlpha = 0.5; tc.lineWidth = 2; if (!s.seven) tc.strokeRect(4, 4, 248, 56); tc.globalAlpha = 1
+    if (s.seven) [['#f08a24', 0], ['#0f8a4c', 50], ['#d8322a', 57]].forEach(([c, y]) => { tc.fillStyle = c; tc.fillRect(0, y, 256, 7) }) // полосы 7-Eleven
     tc.fillStyle = fg; tc.textAlign = 'center'; tc.textBaseline = 'middle'
     const r = s.W / s.h / 4; let f = 34
     tc.font = `600 ${f}px "Noto Sans Thai","Leelawadee UI",Tahoma,sans-serif`

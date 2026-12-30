@@ -16,7 +16,7 @@ const D = {
   l1: ['Loading the map', 'กำลังโหลดแผนที่', 'Загружаю карту'], l2: ['Building the sky and mountains', 'กำลังสร้างท้องฟ้าและภูเขา', 'Строю небо и горы'], l3: ['Placing the houses', 'กำลังวางบ้านเรือน', 'Ставлю дома'], l4: ['Raising the temples', 'กำลังสร้างวัด', 'Возвожу храмы'], l5: ['Planting the trees', 'กำลังปลูกต้นไม้', 'Сажаю деревья'], l6: ['Letting out cars and people', 'กำลังปล่อยรถและผู้คน', 'Выпускаю машины и людей'],
 }
 const saved = (() => { try { return localStorage.getItem('lang') } catch { return null } })(), asked = new URLSearchParams(location.search).get('lang')
-let lang = [asked, saved, ...(navigator.languages || [navigator.language]).map((l) => l?.slice(0, 2))].find((l) => LANGS.includes(l)) || 'en'
+let lang = [asked, saved].find((l) => LANGS.includes(l)) || 'en'
 const subs = []
 export const cur = () => lang, li = () => LANGS.indexOf(lang), t = (k) => D[k][li()], onLang = (f) => subs.push(f)
 // Имя места на выбранном языке; если его нет, английское, иначе любое
