@@ -1,6 +1,7 @@
 // Экскурсии в настоящем браузере: node tools/walks-ui.mjs [адрес] [часть[,часть]] [all]
 // Части независимы: pick (карта и выбор), ride (маршруты), ways (в пути, пешком, конец), extra (ссылки, голос, без сети), phone. Без указания идут все, по три браузера сразу
 // all — пройти каждый маршрут целиком, иначе первый целиком, у остальных первый и последний переход. Кадры точек: shots/w-*.jpg
+import './guard.cjs'
 import fs from 'node:fs'
 import { spawn, execFile } from 'node:child_process'
 import { chromium } from 'playwright-core'

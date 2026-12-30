@@ -14,3 +14,5 @@ http.createServer((q, r) => {
   let f = path.join(root, p); if (f.endsWith(path.sep)) f += 'index.html'
   if (!f.startsWith(root + path.sep) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return end(404)
   r.writeHead(200, { 'content-type': T[f.split('.').pop()] || 'application/octet-stream', 'cache-control': 'no-store' }); fs.createReadStream(f).pipe(r) }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port))
+// Запущен из проверки (tools/guard.cjs): выходим вместе с ней, даже если её убили
+if (process.env.CM_CHILD) { const own = process.ppid; setInterval(() => process.ppid !== own && process.exit(), 1000).unref() }

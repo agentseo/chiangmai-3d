@@ -1,4 +1,5 @@
 // Проверка опубликованного сайта в настоящем Edge: node tools/live.mjs https://адрес [снимок.jpg]
+import './guard.cjs'
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright-core'
 import { noLock } from './nolock.mjs'

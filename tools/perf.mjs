@@ -1,4 +1,5 @@
 // Где уходит время: профиль загрузки и пяти секунд полёта в настоящем Edge. node tools/perf.mjs [папка] (сборка без сжатия: npm run build -- --minify=false)
+import './guard.cjs'
 import { noLock } from './nolock.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'

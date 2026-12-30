@@ -1,4 +1,5 @@
 // Ночь, фонари, карточки вывесок и Новый год в настоящем Edge: node tools/night.mjs [адрес]
+import './guard.cjs'
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright-core'
 import sharp from 'sharp'

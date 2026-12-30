@@ -1,4 +1,5 @@
 // Проверка страницы в настоящем Edge с видеокартой: отдельный временный профиль, кнопки, поиск, прогулка, телефон.
+import './guard.cjs'
 import { noLock } from './nolock.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
