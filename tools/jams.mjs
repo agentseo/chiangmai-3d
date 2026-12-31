@@ -16,7 +16,11 @@ const far = (p) => p.evaluate(() => { cm.plan.view.s = 0.01; const c = document.
   await p.click('[data-hour="18"]'); ok('кнопка «Час пик» ставит 18:00', (await p.textContent('#clock')) === '18:00' && (await p.textContent('[data-hour="18"]')) === 'Час пик')
   await p.keyboard.press('Tab'); await wait(4500); await far(p); await wait(2500); const rush = await hues(p); ok(`ночью улицы зелёные: ${night}`, night[0] > 3000 && night[2] < night[0] * 0.1); ok(`в час пик красного больше: ${night[2]} → ${rush[2]}`, rush[2] > night[2] * 2 && rush[2] > 300)
   await p.click('#flow'); await wait(400); const off = await hues(p); ok(`кнопка на карте прячет раскраску, карта открыта: ${off}`, off[0] < rush[0] * 0.05 && (await p.isVisible('#map')) && (await p.getAttribute('#flow', 'aria-pressed')) === 'false')
-  await p.click('#flow'); await wait(400); ok('и возвращает', (await hues(p))[0] > rush[0] * 0.5); await p.click('#map header button:not(#flow)'); await wait(300); ok('«Закрыть» закрывает карту', await p.isHidden('#map')); await p.click('#walkbtn'); await wait(600); ok('в выборе экскурсии кнопки пробок нет', (await p.isVisible('#walks')) && (await p.isHidden('#flow'))); await p.context().close()
+  await p.click('#flow'); await wait(400); ok('и возвращает', (await hues(p))[0] > rush[0] * 0.5); await p.click('#map header button:not(#flow)'); await wait(300); ok('«Закрыть» закрывает карту', await p.isHidden('#map')); 
+  // Час и сразу карта много раз подряд: машины не замирают
+  { for (let n = 0; n < 12; n++) { await p.keyboard.press(n % 2 ? 'Digit1' : 'Digit3'); await wait(n * 7); await p.keyboard.press('Tab'); await wait(60 + n * 25); await p.keyboard.press('Tab'); await wait(150) } await wait(6000)
+    const moved = await p.evaluate(async () => { const a = cm.cars.cars.map((c) => [c, c.x, c.z]); await new Promise((q) => setTimeout(q, 1500)); return a.filter(([c, x, z]) => Math.hypot(c.x - x, c.z - z) > 1).length / a.length }).catch((e) => e.message); ok(`час и карта 12 раз подряд: машины едут (${typeof moved === 'number' ? (moved * 100).toFixed(0) + ' %' : moved})`, moved > 0.3) }
+  await p.click('#walkbtn'); await wait(600); ok('в выборе экскурсии кнопки пробок нет', (await p.isVisible('#walks')) && (await p.isHidden('#flow'))); await p.context().close()
 }
 for (const [lang, name] of [['th', 'ชั่วโมงเร่งด่วน'], ['en', 'Rush hour'], ['ru', 'Час пик']]) {
   const p = await open({ viewport: { width: 360, height: 700 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }, 'lang=' + lang); await p.click('#mdock'); await wait(700)

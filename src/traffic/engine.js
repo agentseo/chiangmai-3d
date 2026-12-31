@@ -54,7 +54,7 @@ export function remote(city, all, want, start) {
   function frame(dt, t, eye) {
     if (!me.ready || me.failed) return; last = t; spot = [eye.x, eye.z]; while (q.length > 2 && q[1].t <= t) drop()
     if (q.length > 1 && q[1].t - q[0].t > 2) drop() // часы переставлены: между такими снимками не едем, ждём следующий
-    if (!asked && (q.length < 2 || q.at(-1).t < t + 0.12)) { asked = true; w.postMessage({ t, eye: [eye.x, eye.z], ...next }); next = null }
+    if (!asked && q.length < 4 && (q.length < 2 || q.at(-1).t < t + 0.12)) send(t)
     if (q.length < 2) return; const A = q[0].cars, B = q[1].cars, k = Math.max(0, Math.min(1, (t - q[0].t) / (q[1].t - q[0].t || 1)))
     for (let i = 0, j = 0; i < all.length; i++, j += STRIDE) {
       const c = all[i]; if (B[j + 1] < -900) { c.y = -999; continue } const dx = B[j] - A[j], dz = B[j + 2] - A[j + 2], n = A[j + 1] < -900 || dx * dx + dz * dz > 196 ? 1 : k // появилась или переставлена — сразу на место
@@ -62,11 +62,13 @@ export function remote(city, all, want, start) {
     }
   }
   const drop = () => { const o = q.shift().cars; w.postMessage({ cars: o }, [o.buffer]) }
+  // Снимков всего четыре: пока все у нас, просить нечего — ответа не будет. Час переставили — прежние снимки не нужны, возвращаем
+  const send = (t) => { if (next?.now) while (q.length) drop(); asked = true; w.postMessage({ t, eye: spot, ...next }); next = null }
   // Скорости улиц: карта спрашивает каждый кадр, поток — не чаще раза в две секунды. Линии приходят с первым ответом
   // Пока карта открыта, сцена стоит и frame не зовут: новый час, выбранный перед самым открытием, отдаём потоку отсюда
   me.streets = () => {
     if (!me.ready || me.failed) return map; const now = performance.now()
-    if (next && !asked) { asked = true; w.postMessage({ t: last, eye: spot, ...next }); next = null; askedAt = -9e9 }
+    if (next && !asked) { while (q.length > 2) drop(); send(last); askedAt = -9e9 }
     if (now - askedAt > 2000) { askedAt = now; w.postMessage({ streets: drawn ? 1 : 2 }); drawn = true } return map
   }
   return me
