@@ -184,5 +184,7 @@ export function sim(net, zs, R, count, rnd) {
   const place = (o) => { for (let i = 0, j = 0; i < N; i++, j += STRIDE) { o[j] = X[i]; o[j + 1] = edge[i] < 0 ? -999 : Y[i]; o[j + 2] = Z[i]; o[j + 3] = yaw[i]; o[j + 4] = tilt[i]; o[j + 5] = edge[i] < 0 ? 0 : net.kind[edge[i]] } }
   // Сколько машин нужно в городе. now — сразу, на глазах: сменился час
   const crowd = (n, now) => { st.want = Math.min(N, n); if (!now) return; st.jump = true; for (let i = N - 1; i >= 0 && st.active > st.want; i--) if (edge[i] >= 0) leave(i, 0) }
-  return { step, place, crowd, X, Y, Z, yaw, tilt, st, light, s, v, edge, row, kind, size, since, hold, past, ahead, behind, head, tail, busy, bound, conn, count: N, live }
+  // Переставить часы, не проживая этого времени: никто не «ехал» эти минуты, иначе вся сеть разом сочла бы свои улицы забитыми
+  const skip = (to) => { const d = to - st.t; st.t = to; for (let i = 0; i < N; i++) { born[i] += d; wake[i] += d } for (let c = 0; c < beg.length; c++) beg[c] += d }
+  return { step, place, crowd, skip, born, X, Y, Z, yaw, tilt, st, light, s, v, edge, row, kind, size, since, hold, past, ahead, behind, head, tail, busy, bound, conn, count: N, live }
 }

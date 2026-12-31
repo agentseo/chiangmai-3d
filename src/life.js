@@ -96,7 +96,7 @@ export function traffic(scene, city, info, count = 3200, want = count) {
   const flow = typeof Worker === 'undefined' || typeof document === 'undefined' ? local(city, all, want, 60) : remote(city, all, want, 60); muster()
   let beat = 0
   return {
-    cars, edges: flow.edges, get ready() { return flow.ready }, crowd: (n, now) => flow.crowd(Math.min(count, Math.round(n)), now),
+    cars, edges: flow.edges, get ready() { return flow.ready }, get settled() { return flow.settled !== false }, crowd: (n, now) => flow.crowd(Math.min(count, Math.round(n)), now),
     nearCount() { let s = 0; for (const k in mesh) s += mesh[k][0].count; return s },
     update(dt, t, eye) {
       flow.frame(dt, t + 60, eye); muster(); beat++

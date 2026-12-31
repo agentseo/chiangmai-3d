@@ -13,6 +13,6 @@ onmessage = ({ data: d }) => {
   if (d.cars) pool.push(d.cars)
   if (!S || d.t === undefined) return
   if (d.want !== undefined) S.crowd(d.want, d.now)
-  S.st.eye = d.eye; if (d.t - S.st.t > LATE) S.st.t = d.t // отстали надолго (вкладка спала): не догоняем, а переставляем часы
+  S.st.eye = d.eye; if (d.t - S.st.t > LATE) S.skip(d.t) // отстали надолго (вкладка спала): не догоняем, а переставляем часы
   do S.step(DT); while (S.st.t < d.t + AHEAD); send()
 }

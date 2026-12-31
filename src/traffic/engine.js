@@ -14,8 +14,8 @@ export function build(city, count, want, t, warm = 60) {
   const [X0, Z0, X1, Z1] = city.box, base = (e, x, z) => net.len[e] / 60 + (shops.get(key(x, z)) || 0) * 0.3, gate = (e, x, z) => net.k[e] <= 2 && Math.min(x - X0, X1 - x, z - Z0, Z1 - z) < 300, all = [0, 0]
   for (let e = 0; e < net.nE; e++) if (net.live[e] && !net.inner[e] && net.len[e] > 14) { const p = ((net.ptOff[e] + net.ptOff[e + 1]) >> 1) * 4, x = net.pts[p], z = net.pts[p + 1]; all[0] += base(e, x, z); if (gate(e, x, z)) all[1] += net.len[e] }
   const zs = zones(net, (e, x, z) => base(e, x, z) + (gate(e, x, z) ? (net.len[e] / all[1]) * all[0] * 0.33 : 0), rnd), R = routes(net, zs); R.all()
-  const S = sim(net, zs, R, count, rnd); S.crowd(want, true); S.st.t = t - warm; for (let i = 0; i < warm / DT; i++) S.step(DT); S.st.t = t
-  return { S, net }
+  const S = sim(net, zs, R, count, rnd); S.crowd(want, true); S.skip(t - warm); for (let i = 0; i < warm / DT; i++) S.step(DT); S.skip(t)
+  return { S, net, R }
 }
 const ON = [...Array(9)].map((_, kind) => ({ kind })), wrap = (a) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI
 // all — все места под машины; у каждой есть x, y, z, yaw, tilt. Нет в городе — y = −999
@@ -25,13 +25,14 @@ export function local(city, all, want, start) {
   read(); return { S, net, edges: E, ready: true, crowd: S.crowd, frame(dt, t, eye) { S.st.eye = [eye.x, eye.z]; S.step(dt, t); read() } }
 }
 export function remote(city, all, want, start) {
-  const w = new Worker('traffic.js', { type: 'module' }), q = [], me = { ready: false, crowd(n, now) { next = { want: n, now: now || next?.now } }, frame }; let next = null, asked = false, begun = false
+  const w = new Worker('traffic.js', { type: 'module' }), q = [], me = { ready: false, crowd(n, now) { next = { want: n, now: now || next?.now } }, frame, get settled() { return me.failed || (me.ready && !next && !asked && q.length > 1) } }; let next = null, asked = false
   const { roads, signs, furn, box } = city; w.postMessage({ city: { box, roads, signs, furn: { traffic_signals: furn.traffic_signals } }, count: all.length, want, t: start })
-  w.onerror = (e) => console.error('поток движения:', e.message)
+  w.onerror = (e) => { console.error('поток движения:', e.message || e.type); w.terminate(); me.failed = true }
   w.onmessage = ({ data: d }) => { if (d.ready) { me.ready = true; return } asked = false; q.push(d) }
   // Рисуем момент t между двумя снимками модели
   function frame(dt, t, eye) {
-    if (!me.ready) return; while (q.length > 2 && q[1].t <= t) drop()
+    if (!me.ready || me.failed) return; while (q.length > 2 && q[1].t <= t) drop()
+    if (q.length > 1 && q[1].t - q[0].t > 2) drop() // часы переставлены: между такими снимками не едем, ждём следующий
     if (!asked && (!q.length || q.at(-1).t < t + 0.12)) { asked = true; w.postMessage({ t, eye: [eye.x, eye.z], ...next }); next = null }
     if (q.length < 2) return; const A = q[0].cars, B = q[1].cars, k = Math.max(0, Math.min(1, (t - q[0].t) / (q[1].t - q[0].t || 1)))
     for (let i = 0, j = 0; i < all.length; i++, j += STRIDE) {

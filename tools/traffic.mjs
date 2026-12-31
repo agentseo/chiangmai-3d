@@ -1,10 +1,12 @@
-// Модель движения в целом, без графики. node tools/traffic.mjs [twin|demand|queue|jam] — без имени все четыре; части независимы
+// Модель движения в целом, без графики. node tools/traffic.mjs [twin|demand|queue|jam|skip] — без имени все; части независимы
 import fs from 'node:fs'
 import zlib from 'node:zlib'
 import { build } from '../src/traffic/engine.js'
 const city = JSON.parse(zlib.gunzipSync(fs.readFileSync('web/city.bin'))), only = process.argv[2], ok = (n, v) => { if (!v) process.exitCode = 1; console.log(v ? 'ДА ' : 'НЕТ', n) }
 const run = (S, sec) => { for (let i = 0; i < sec * 10; i++) S.step() }, speed = (S) => { let n = 0, s = 0, still = 0; for (let i = 0; i < S.count; i++) if (S.edge[i] >= 0) { n++; s += S.v[i]; if (S.since[i] > 180) still++ } return { kmh: (s / n) * 3.6, still, n } }
 const part = { twin() { const a = build(city, 3000, 3000, 60).S, b = build(city, 3000, 3000, 60).S; run(a, 60); run(b, 60); ok('два запуска с одним зерном совпадают', a.X.every((v, i) => v === b.X[i]) && a.Z.every((v, i) => v === b.Z[i])) },
+  // Часы переставили на 5 минут: улицы не становятся «забитыми», маршруты прежние
+  skip() { const { S, net, R } = build(city, 6000, 6000, 60), slow = () => { let n = 0; for (let e = 0; e < net.nE; e++) if (R.time[e] > 200) n++; return n }; run(S, 30); const a = slow(); S.skip(S.st.t + 300); run(S, 10); const b = slow(); ok(`часы переставлены на 5 минут: забитых улиц ${a} → ${b}`, b <= a + 20) },
   demand() { const r = [3000, 6000, 12000].map((n) => { const { S } = build(city, n, n, 60); run(S, 300); return speed(S).kmh }); ok(`машин вдвое больше — едут медленнее: ${r.map((v) => v.toFixed(1)).join(' → ')} км/ч`, r[0] > r[1] && r[1] > r[2]) },
   // Очередь: стоящие на подъезде к светофору в конце красного и в конце зелёного
   queue() {
