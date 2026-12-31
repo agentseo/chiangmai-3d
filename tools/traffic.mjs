@@ -1,9 +1,10 @@
-// Модель движения в целом, без графики. node tools/traffic.mjs [twin|demand|queue|jam|skip|turn|weave] — без имени все; части независимы
+// Модель движения в целом, без графики. node tools/traffic.mjs [twin|demand|queue|jam|skip|turn|weave|night|morning|evening|heat] — без имени все; части независимы
 import fs from 'node:fs'
 import zlib from 'node:zlib'
-import { build } from '../src/traffic/engine.js'
+import { build, crowdAt, RUSH } from '../src/traffic/engine.js'
 const city = JSON.parse(zlib.gunzipSync(fs.readFileSync('web/city.bin'))), only = process.argv[2], ok = (n, v) => { if (!v) process.exitCode = 1; console.log(v ? 'ДА ' : 'НЕТ', n) }
 const run = (S, sec) => { for (let i = 0; i < sec * 10; i++) S.step() }, speed = (S) => { let n = 0, s = 0, still = 0; for (let i = 0; i < S.count; i++) if (S.edge[i] >= 0) { n++; s += S.v[i]; if (S.since[i] > 180) still++ } return { kmh: (s / n) * 3.6, still, n } }
+const hours = (h, goal) => { const { S, net } = build(city, RUSH, Math.round(RUSH * crowdAt(h)), 60); run(S, 300); let m = 0, t = 0; for (let n = 0; n < 3000; n++) { S.step(); if (n % 10) continue; for (let i = 0; i < S.count; i++) { const e = S.edge[i]; if (e >= 0 && net.k[e] <= 3) (m += S.v[i]), t++ } } const v = (m / t) * 3.6; ok(`${h} ч, крупные улицы: ${v.toFixed(1)} км/ч, у TomTom ${goal} (допуск 15 %)`, Math.abs(v / goal - 1) < 0.15) }
 const part = { twin() { const a = build(city, 3000, 3000, 60).S, b = build(city, 3000, 3000, 60).S; run(a, 60); run(b, 60); ok('два запуска с одним зерном совпадают', a.X.every((v, i) => v === b.X[i]) && a.Z.every((v, i) => v === b.Z[i])) },
   // Часы переставили на 5 минут: улицы не становятся «забитыми», маршруты прежние
   skip() { const { S, net, R } = build(city, 6000, 6000, 60), slow = () => { let n = 0; for (let e = 0; e < net.nE; e++) if (R.time[e] > 200) n++; return n }; run(S, 30); const a = slow(); S.skip(S.st.t + 300); run(S, 10); const b = slow(); ok(`часы переставлены на 5 минут: забитых улиц ${a} → ${b}`, b <= a + 20) },
@@ -46,16 +47,21 @@ const part = { twin() { const a = build(city, 3000, 3000, 60).S, b = build(city,
     const dry = nets.filter((e) => !rights.get(e)); console.log(`   подъездов ${two.size}, с правым поворотом ${nets.length}, проехало ${pass}, без единого поворота ${dry.length}: ${dry.slice(0, 6).map(at).join(' | ')}`)
   },
   // Байки юркие, машины держат ряд: кто как часто перестраивается, ездят ли байки между рядами и не задевают ли там машин
+  // Скорость на крупных улицах, как у TomTom: весь путь / всё время. Пять минут разгона, пять минут замера
+  night() { hours(1, 37.5) }, morning() { hours(8, 24.3) }, evening() { hours(18, 20.2) },
+  // Раскраска карты: у каждой улицы есть линия и цвет, вечером красного больше, чем ночью
+  heat() { const red = [1, 18].map((h) => { const { S, H } = build(city, RUSH, Math.round(RUSH * crowdAt(h)), 60); for (let i = 0; i < 1800; i++) S.step(), H.note(); const l = H.lines(), v = H.levels(); ok(`${h} ч: линий ${l.length}, цветов столько же, точки настоящие`, l.length > 1000 && l.length === v.length && l.every((q) => q[2].length >= 4 && q[2].every(Number.isFinite))); return v.filter((q) => q === 2).length / v.length }); ok(`красных отрезков ночью ${(red[0] * 100).toFixed(1)} %, вечером ${(red[1] * 100).toFixed(1)} %`, red[1] > red[0] * 2) },
   weave() {
-    const { S, net } = build(city, 6000, 6000, 60, 180), q = () => ({ n: 0, back: 0, m: 0, t: 0, gap: 0 }), R = [q(), q()], last = new Map(), W = [0.75, 1.75, 1.85, 1.75, 1.3]; let side = 0, touch = 0
+    const { S, net } = build(city, 6000, 6000, 60, 180), q = () => ({ n: 0, back: 0, m: 0, t: 0, gap: 0 }), R = [q(), q()], last = new Map(), W = [0.75, 1.75, 1.85, 1.75, 1.3]; let side = 0, touch = 0, by = 0, rush = 0, top = 0
     for (let n = 0; n < 1800; n++) {
       const e0 = S.edge.slice(), r0 = S.row.slice(); S.step()
       for (let i = 0; i < S.count; i++) { const e = S.edge[i]; if (e < 0) continue; const o = R[S.kind[i] ? 1 : 0]; o.t += 0.1; o.m += S.v[i] * 0.1; if (S.row[i] >= net.L[e]) o.gap += 0.1; if (e === e0[i] && S.row[i] !== r0[i]) { o.n++; const p = last.get(i); if (p && n - p[0] < 100 && p[1] === S.row[i]) o.back++; last.set(i, [n, r0[i]]) } }
-      if (n % 50 === 0) for (let i = 0; i < S.count; i++) { const e = S.edge[i], L = net.L[e]; if (e < 0 || S.row[i] < L) continue; side++; const fx = Math.sin(S.yaw[i]), fz = Math.cos(S.yaw[i]); let hit = false; for (let l = net.rowOff[e]; l < net.rowOff[e] + L; l++) for (let a = S.head[l]; a >= 0; a = S.behind[a]) { const dx = S.X[a] - S.X[i], dz = S.Z[a] - S.Z[i]; if (Math.abs(dx * fx + dz * fz) < (S.size[a] + S.size[i]) / 2 - 0.2 && Math.abs(dx * fz - dz * fx) < (W[S.kind[a]] + W[0]) / 2 - 0.05) hit = true } if (hit) touch++ }
+      if (n % 50 === 0) for (let i = 0; i < S.count; i++) { const e = S.edge[i], L = net.L[e]; if (e < 0 || S.row[i] < L) continue; side++; top = Math.max(top, S.v[i]); const fx = Math.sin(S.yaw[i]), fz = Math.cos(S.yaw[i]); let hit = false; for (let l = net.rowOff[e]; l < net.rowOff[e] + L; l++) for (let a = S.head[l]; a >= 0; a = S.behind[a]) { const dx = S.X[a] - S.X[i], dz = S.Z[a] - S.Z[i]; if (S.v[a] < 0.5 && Math.abs(S.s[a] - S.s[i]) < 2 && (L < 2 || Math.abs(S.row[i] - L + 0.5 - S.row[a]) < 1)) { by++; if (S.v[i] > 6.5) rush++ } if (Math.abs(dx * fx + dz * fz) < (S.size[a] + S.size[i]) / 2 - 0.2 && Math.abs(dx * fz - dz * fx) < (W[S.kind[a]] + W[0]) / 2 - 0.05) hit = true } if (hit) touch++ }
     }
     const [b, c] = R.map((o) => (o.n / o.m) * 1000), pc = (a, z) => ((100 * a) / z).toFixed(1)
     ok(`байки перестраиваются чаще машин: ${b.toFixed(1)} и ${c.toFixed(1)} раза на км`, b > c * 2 && c < 1.5); ok(`туда-обратно за 10 секунд: машины ${pc(R[1].back, R[1].n)} %, байки ${pc(R[0].back, R[0].n)} %`, R[1].back < R[1].n * 0.05 && R[0].back < R[0].n * 0.25)
     ok(`между рядами байки проводят ${pc(R[0].gap, R[0].t)} % времени, машины ${pc(R[1].gap, R[1].t)} %`, R[0].gap > R[0].t * 0.1 && !R[1].gap); ok(`байки едут быстрее машин: ${((R[0].m / R[0].t) * 3.6).toFixed(1)} и ${((R[1].m / R[1].t) * 3.6).toFixed(1)} км/ч`, R[0].m / R[0].t > R[1].m / R[1].t); ok(`в междурядье задевают машину: ${pc(touch, side)} % положений`, side > 1000 && touch < side * 0.04)
+    ok(`в междурядье не быстрее ${(top * 3.6).toFixed(0)} км/ч, мимо стоящих быстрее 23 км/ч: ${rush} из ${by}`, by > 200 && top < 9.3 && rush < by * 0.02)
   },
   jam() { const { S } = build(city, 6000, 6000, 60); const l = []; for (let m = 0; m < 8; m++) { run(S, 900); const q = speed(S); l.push(q.kmh); console.log(`   ${(m + 1) * 15} мин: ${q.kmh.toFixed(1)} км/ч, дольше 3 мин стоят ${q.still}, поездок ${S.st.done}, убрано ${S.st.gone}`) } ok(`за 2 часа в час пик район не встаёт: ${l[0].toFixed(1)} → ${l.at(-1).toFixed(1)} км/ч`, l.at(-1) > l[0] * 0.8); ok(`убранных машин ${S.st.gone} на ${S.st.done} поездок (предел 0,5 %)`, S.st.gone <= S.st.done * 0.005) } }
 for (const k in part) if (!only || only === k) part[k]()

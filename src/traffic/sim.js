@@ -33,7 +33,7 @@ export function sim(net, zs, R, count, rnd) {
   const spawn = (i) => {
     const z = zs[pickZone()], e = z.edges[(rnd() * z.edges.length) | 0], r = (rnd() * L[e]) | 0, at = 3 + rnd() * Math.max(0, len[e] - halt[e] - 8), l = rowOff[e] + r; if (at > len[e] - END[e] || (!st.jump && !far(e, at))) return false
     for (let a = tail[l]; a >= 0; a = ahead[a]) if (Math.abs(s[a] - at) < size[a] / 2 + size[i] / 2 + 6) return false
-    s[i] = at; v[i] = st.jump ? Math.min(SPEED[cls[e]] * 0.5, Math.sqrt(3 * Math.max(0, len[e] - halt[e] - at - size[i]))) : 0; came[i] = -1; spin[i] = 0; fresh[i] = 1; zone[i] = -1; want[i] = -1; since[i] = 0; shift[i] = 0; stay[i] = 0; pace[i] = 6; born[i] = st.t; put(i, e, r); trip(i); st.active++; return true
+    s[i] = at; v[i] = st.jump ? Math.min(SPEED[cls[e]] * 0.5, Math.sqrt(3 * Math.max(0, len[e] - halt[e] - at - size[i]))) : 0; came[i] = -1; spin[i] = 0; fresh[i] = 1; zone[i] = -1; want[i] = -1; since[i] = 0; shift[i] = 0; stay[i] = 0; pace[i] = 6; acc[i] = 0; born[i] = st.t; put(i, e, r); trip(i); st.active++; return true
   }
   const leave = (i, wait) => { release(i); clear(i); drop(i); edge[i] = -1; Y[i] = -999; wake[i] = st.t + wait; st.active-- }
   // Расстояние до машины впереди, в том числе на следующих улицах; в lv — её скорость
@@ -57,8 +57,8 @@ export function sim(net, zs, R, count, rnd) {
   const room = (i) => {
     let c = conn[i], r = row[i], out = false, d = 0, lane = 0; const need = size[i] + 2, z = R.next[zone[i]]
     for (let n = 0; n < 7 && c >= 0 && d < 45; n++) {
-      const e = succ[c]; r = onto(c, r); lane += bound[rowOff[e] + r]; if (!out && !inner[e]) (out = true), (d = -IN[e]); const q = tail[rowOff[e] + r]
-      if (q >= 0 && (v[q] < 3 || (v[q] < 6 && acc[q] < -0.6))) return out && d + s[q] + (v[q] < 3 ? 0 : (v[q] * v[q]) / 3) - size[q] / 2 - lane > need // тормозит — считаем, где встанет
+      const e = succ[c]; r = onto(c, r); lane += bound[rowOff[e] + r]; if (!n && hold[i] >= 0 && slot[i] === rowOff[e] + r) lane -= need /* своё место уже записано */; if (!out && !inner[e]) (out = true), (d = -IN[e]); const q = tail[rowOff[e] + r]
+      if (q >= 0 && (v[q] < 3 || (v[q] < 6 && acc[q] < -0.6))) return out && d + s[q] + (acc[q] < -0.6 ? (v[q] * v[q]) / 3 : 0) - size[q] / 2 - lane > need // тормозит — считаем, где встанет
       // Впереди вот-вот красный: считаем, поместятся ли все, если остановятся
       if (out && sig[e] >= 0 && q >= 0 && len[e] < 90 && (light[sig[e]] < 2 || left[sig[e]] < 8)) { let sum = 0; for (let a = q; a >= 0; a = ahead[a]) sum += size[a] + 2; if (d + len[e] - halt[e] + 1 - lane - sum < need) return false }
       if (out && sig[e] >= 0 && !light[sig[e]]) return d + len[e] - halt[e] + 1 - lane > Math.min(need, (len[e] - halt[e]) * 0.7)
@@ -88,12 +88,13 @@ export function sim(net, zs, R, count, rnd) {
     chain[0] = o; if (met(0, len[from[o]] + enter[q], T, soft[q] === 3)) return true
     if (!light[sig[from[o]]]) dawn[conn[i]] = st.t + T; return false
   }
+  const tardy = (i, d) => { const e = edge[i]; return (ahead[i] >= 0 && v[ahead[i]] < 4 ? 5 : 3) + Math.sqrt((2 * (d + halt[e] - OUT[e] + 2)) / 1.2) > left[sig[e]] + YELLOW }
   // Пускает ли перекрёсток: свет, место за ним, занятые пути, кому уступить
   const allowed = (i, c, d) => {
     const e = edge[i], g = sig[e]
     if (g >= 0) { if (light[g] === 0) return false; if (light[g] === 1 && (v[i] * v[i] < 5 * d || reach(v[i], left[g]) < d + 1)) return false }
     // Трогаться под конец зелёного незачем: до красного не освободить переход
-    if (g >= 0 && light[g] === 2 && v[i] < 4 && (ahead[i] >= 0 && v[ahead[i]] < 4 ? 5 : 3) + Math.sqrt((2 * (d + halt[e] - OUT[e] + 2)) / 1.2) > left[g] + YELLOW) return false
+    if (g >= 0 && light[g] === 2 && v[i] < 4 && tardy(i, d)) return false
     if (!inner[e] && (g >= 0 || hitOff[c + 1] > hitOff[c]) && !room(i)) return false
     // Кто-то ждёт просвета почти минуту — едущие по главной его впускают, если успевают спокойно затормозить
     const asks = since[i] > 45; if (g < 0 && !asks && v[i] * v[i] < 5 * d) for (let q = hitOff[c]; q < hitOff[c + 1]; q++) if (beg[hit[q]] > st.t) return false
@@ -104,7 +105,7 @@ export function sim(net, zs, R, count, rnd) {
     { const to = onto(c, row[i]), m = L[e]; for (let r = 0; r < m + gaps[e]; r++) if (r !== row[i] && onto(c, r) === to) for (let a = head[rowOff[e] + r], n = 0; a >= 0 && n < 3; a = behind[a], n++) { if (hold[a] === c && v[a] < 4) return false; if (!n && conn[a] === c && hold[a] < 0 && v[a] < 0.3 && since[a] > since[i] + 8 && room(a)) return false /* кто ждёт дольше и может ехать, тот первый */ } }
     for (let q = hitOff[c]; q < hitOff[c + 1]; q++) if (soft[q] > 1 && meets(i, q)) return false
     if (since[i] > calm[i]) return true // долго ждал при пустом перекрёстке — поехал: иначе четверо равных стояли бы вечно
-    for (let q = giveOff[c]; q < giveOff[c + 1]; q++) { const o = give[q], f = from[o]; if (sig[f] >= 0 && !light[sig[f]]) continue; for (let l = rowOff[f]; l < rowOff[f] + L[f]; l++) { const a = head[l]; if (a >= 0 && conn[a] === o && v[a] > 0.5 && len[f] - halt[f] - s[a] < v[a] * 3.5) return false } }
+    for (let q = giveOff[c]; q < giveOff[c + 1]; q++) { const o = give[q], f = from[o]; if (sig[f] >= 0 && !light[sig[f]]) continue; for (let l = rowOff[f]; l < rowOff[f] + L[f] + gaps[f]; l++) { const a = head[l]; if (a >= 0 && conn[a] === o && v[a] > 0.5 && len[f] - halt[f] - s[a] < v[a] * 3.5) return false } }
     return true
   }
   const idm = (i, v0, gap, lead) => { const b = kind[i] === 0, a = b ? 2.4 : 1.6, u = v[i], q = Math.max(0, u * 1.1 + (u * (u - lead)) / (2 * Math.sqrt(a * 2.2))) + (b ? 1 : 1.8), r = u / v0; return gap < 0.3 ? -9 : a * (1 - r * r * r * r - (q / gap) * (q / gap)) }
@@ -116,8 +117,9 @@ export function sim(net, zs, R, count, rnd) {
   // Ближайший впереди в ряду, до far метров; −1 — никого
   const next = (i, l, far) => { let a = tail[l]; while (a >= 0 && s[a] < s[i] - 2) a = ahead[a]; return a >= 0 && s[a] - s[i] < far ? a : -1 }
   // Байк в проезде между рядами: держится чуть быстрее соседей и возвращается, когда в ряду свободно
+  const beside = (i, l, a, b) => { let slow = INF; for (let q = a; q <= b; q++) { const o = next(i, l + q, 14); if (o >= 0 && v[o] < slow) slow = v[o] } return Math.max(4.5, Math.min(9, slow + 4)) }
   const thread = (i, e, n, f, goal, d) => {
-    const l = rowOff[e], hi = n > 1 ? f + 1 : 0; let slow = INF; for (let q = f; q <= hi; q++) { const a = next(i, l + q, 14); if (a >= 0 && v[a] < slow) slow = v[a] } pace[i] = Math.max(4.5, Math.min(9, slow + 4))
+    const l = rowOff[e], hi = n > 1 ? f + 1 : 0; pace[i] = beside(i, l, f, hi)
     // Перед своим поворотом выбирается к нужному краю
     const aim = goal >= 0 && (goal < f || goal > hi) ? (goal < f ? f : hi) : -1; if (aim >= 0 && d < 60 + 50 * n) { if (fits(i, aim, 3) > -INF) move(i, aim); return }
     if (stay[i] > st.t) return; for (let q = f; q <= hi; q++) { const a = next(i, l + q, 20 + v[i] * 2); if ((a < 0 || v[a] > 9) && fits(i, q, 2) > -1) { move(i, q); stay[i] = st.t + 2; return } }
@@ -125,12 +127,12 @@ export function sim(net, zs, R, count, rnd) {
   const change = (i) => {
     const e = edge[i], n = L[e], r = row[i], c = conn[i], d = len[e] - s[i], bike = kind[i] === 0, l = rowOff[e]; if (hold[i] >= 0) return
     const goal = c < 0 || turn[c] === 0 || succOff[e + 1] - succOff[e] < 2 ? -1 : turn[c] < 0 ? 0 : n - 1, kerb = n < 2 && c >= 0 && turn[c] > 0 && d < 60 // от обочины направо через свой же ряд не поворачивают
-    if (r >= n) { if (kerb) { if (fits(i, 0, 3) > -INF) move(i, 0); return } thread(i, e, n, r - n, goal, d); return }
+    if (r >= n) { if (kerb) { if (fits(i, 0, 3) > -INF) move(i, 0); else pace[i] = beside(i, l, 0, 0); return } thread(i, e, n, r - n, goal, d); return }
     // К своему повороту обязательно, остальное — если там заметно быстрее
     if (goal >= 0 && r !== goal && d < 40 + 50 * Math.abs(goal - r)) { const q = r + Math.sign(goal - r); if ((bike || !gaps[e] || alone(i, e, Math.min(q, r))) && fits(i, q, 2 + 3 * Math.max(0, 1 - d / 60)) > -INF) move(i, q); return }
     // Обгоняют того, кто сам едет медленнее. Красный свет и поворот впереди одинаковы для всех рядов, поэтому свой ряд меряем той же меркой, что соседний
     const a = ahead[i], top = SPEED[cls[e]] * eager[i]; if (a < 0 || stay[i] > st.t || v[a] > top - (bike ? 1 : 2)) return; const gap = s[a] - s[i] - (size[a] + size[i]) / 2; if (gap > 8 + v[i] * (bike ? 1.5 : 2.5)) return
-    if (bike && gaps[e] && !kerb && v[a] < 7) for (let f = Math.min(r, gaps[e] - 1); f >= Math.max(0, r - 1); f--) if (fits(i, n + f, 3) > -2) { pace[i] = Math.max(4.5, Math.min(9, v[a] + 4)); move(i, n + f); stay[i] = st.t + 2; return }
+    if (bike && gaps[e] && !kerb && v[a] < 7 && v[i] < 9) for (let f = Math.min(r, gaps[e] - 1); f >= Math.max(0, r - 1); f--) if (fits(i, n + f, 3) > -2) { pace[i] = Math.max(4.5, Math.min(9, v[a] + 4)); move(i, n + f); stay[i] = st.t + 2; return }
     if (n < 2 || (goal >= 0 && d < 150)) return; const now = idm(i, top, gap, v[a]); let best = bike ? 0.2 : 0.6, to = -1
     for (let q = r - 1; q <= r + 1; q += 2) if (q >= 0 && q < n && (bike || !gaps[e] || alone(i, e, Math.min(q, r)))) { const w = fits(i, q, bike ? 3 : 1.5) - now - (q > r ? 0.1 : 0); if (w > best) (best = w), (to = q) }
     if (to >= 0) { move(i, to); stay[i] = st.t + (bike ? 3 : 8 + eager[i] * 6) }
@@ -142,7 +144,7 @@ export function sim(net, zs, R, count, rnd) {
     // 1. Кто как разгоняется — по положениям прошлого шага
     for (let i = 0; i < N; i++) {
       const e = edge[i]; if (e < 0) continue
-      const top = SPEED[cls[e]] * eager[i], c = conn[i], d = len[e] - s[i]; let v0 = top, gap = gapTo(i), lead = lv
+      const top = SPEED[cls[e]] * eager[i], c = conn[i], d = len[e] - s[i]; let v0 = top, gap = gapTo(i), lead = lv, mild = -9
       if (END[e] > 0) v0 = Math.min(v0, Math.sqrt(6 + 3 * Math.max(0, d - END[e]))); if (spin[i]) v0 = Math.min(v0, 2.5)
       if (c >= 0) {
         if (turn[c]) { const w = Math.sqrt(16 + 2 * 1.8 * Math.max(0, d - OUT[e])); if (w < v0) v0 = w } else { const w = Math.sqrt(SPEED[cls[succ[c]]] ** 2 * 1.2 + 3 * d); if (w < v0) v0 = w }
@@ -155,6 +157,8 @@ export function sim(net, zs, R, count, rnd) {
           if (hold[i] >= 0 && g >= 0 && nose > 0 && light[g] < 2 && (light[g] === 0 || v[i] * v[i] < 5 * nose || reach(v[i], left[g]) < nose)) release(i)
           // Пока подъезжал, место за перекрёстком заняли: успевает встать у линии — ждёт там, а не посреди перекрёстка
           if (hold[i] >= 0 && g >= 0 && nose > 0 && ahead[i] < 0 && v[i] * v[i] < 5 * nose && !room(i)) release(i)
+          // Ползёт к линии под конец зелёного: на жёлтый бы выехал и встал посередине
+          if (hold[i] >= 0 && g >= 0 && nose > 0 && light[g] === 2 && v[i] < 1.5 && tardy(i, nose)) release(i)
           // Застрял за чужим хвостом перед линией — перекрёсток не держит
           if (hold[i] >= 0 && nose > 0 && v[i] < 0.3 && ahead[i] >= 0 && hold[ahead[i]] < 0) release(i)
           if (hold[i] < 0) {
@@ -162,17 +166,17 @@ export function sim(net, zs, R, count, rnd) {
             if (since[i] > 90 && nose < 8 && ahead[i] < 0 && turnNo % slow === i % slow && !room(i)) { conn[i] = succOff[e] + ((rnd() * (succOff[e + 1] - succOff[e])) | 0); continue }
             const a = ahead[i], lined = a < 0 || (hold[a] >= 0 && v[a] > 1)
             if (lined && line < 6 + (v[i] * v[i]) / 3 && allowed(i, c, Math.max(0, nose))) take(i, c)
-            else { const w = Math.max(0.31, nose + (kind[i] ? (g >= 0 ? -1 : 1.3) : 0.4)); /* запас самой модели — 1 м у байка и 1,8 у машины */ if (w < gap) (gap = w), (lead = 0) }
+            else { const w = Math.max(0.31, nose + (kind[i] ? (g >= 0 ? -1 : 1.3) : 0.4)); /* запас самой модели — 1 м у байка и 1,8 у машины */ if (w < gap) (gap = w), (lead = 0), (mild = -Math.max(2.5, (0.75 * v[i] * v[i]) / Math.max(0.5, w - 2))) /* линия видна впервые с короткой улицы: тормозит с запасом, но не рывком */ }
           }
         }
       } else if (d < gap) (gap = d), (lead = 0)
-      if (c >= 0 && d < 70) { const q = redTo(i); if (q < gap) (gap = Math.max(0.31, q)), (lead = 0) }
+      if (c >= 0 && d < 70) { const q = redTo(i); if (q < gap) (gap = Math.max(0.31, q)), (lead = 0), (mild = -9) }
       // Очередь не едет — улица дорожает для всех, кто ещё выбирает путь, не дожидаясь выезда первой машины
       if (ahead[i] < 0 && turnNo % slow === i % slow && t - born[i] > R.time[e]) R.time[e] = Math.min(600, t - born[i])
-      let a = idm(i, v0, gap, lead)
+      let a = Math.max(mild, idm(i, v0, gap, lead))
       if (row[i] >= L[e]) a = Math.min(a, Math.max(-2, (pace[i] - v[i]) * 1.5)) // между рядами байк едет чуть быстрее соседей; к стоящей очереди сбавляет плавно
       // Ряды впереди сходятся в один: за тем, кто выйдет туда раньше, пристраиваемся заранее и плавно, а не сразу за перекрёстком
-      if (c >= 0 && ahead[i] < 0 && d < 45 && L[e] + gaps[e] > 1) { const to = onto(c, row[i]); for (let r = 0; r < L[e] + gaps[e]; r++) if (r !== row[i] && onto(c, r) === to) { let o = -1; for (let q = head[rowOff[e] + r]; q >= 0 && s[q] > s[i]; q = behind[q]) if (hold[q] === c) o = q; if (o >= 0) { const w = Math.max(-2.5, idm(i, v0, Math.max(0.5, s[o] - s[i] - (size[o] + size[i]) / 2), v[o])); if (w < a) a = w } } }
+      if (c >= 0 && ahead[i] < 0 && d < 45 && L[e] + gaps[e] > 1) { const to = onto(c, row[i]), loose = sig[e] < 0 && hitOff[c + 1] === hitOff[c]; for (let r = 0; r < L[e] + gaps[e]; r++) if (r !== row[i] && onto(c, r) === to) { let o = -1; for (let q = head[rowOff[e] + r]; q >= 0 && s[q] > s[i]; q = behind[q]) if (hold[q] === c || (loose && conn[q] === c)) o = q; if (o >= 0) { const w = Math.max(-2.5, idm(i, v0, Math.max(0.5, s[o] - s[i] - (size[o] + size[i]) / 2), v[o])); if (w < a) a = w } } }
       acc[i] = a < -8 ? -8 : a
     }
     // 2. Перестроения: каждая машина думает раз в полсекунды

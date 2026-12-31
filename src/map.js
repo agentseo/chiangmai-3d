@@ -3,7 +3,7 @@ import { t as tr, nameOf, street, onLang } from './i18n.js'
 // Плоская карта: растр строится в воркере на OffscreenCanvas (0 мс при старте), векторные ячейки — лениво при сильном зуме.
 const CELL = 400, S = 0.75, C = { land: '#2a211b', green: '#3c5232', yard: '#4b3a28', water: '#3f8696', house: '#6b5545', road: '#a58c6c', big: '#e2c594', wall: '#d2764a', temple: '#f0b64a', text: '#fdf3e1', dim: '#cdb897' }
 
-export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, pick, go, walks = () => [], blank = () => false }) {
+export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, pick, go, walks = () => [], blank = () => false, flow = () => null }) {
   const [x0, z0, x1, z1] = city.box
   let tiers = null, dirty = false, open = false, spots = []
   tiersPromise.then((t) => { tiers = t; dirty = true; drawMini(true) }).catch(() => {
@@ -117,6 +117,7 @@ export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, 
     const d = size(), w = cv.width, h = cv.height, s = view.s * d, ax = view.x - w / 2 / s, az = view.z - h / 2 / s
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#1c1511'; c.fillRect(0, 0, w, h); c.setTransform(s, 0, 0, s, -ax * s, -az * s)
     if (tiers && s < S * 1.15) { c.imageSmoothingQuality = 'high'; c.drawImage(tiers[0], x0, z0, x1 - x0, z1 - z0) } else world(c, s, ax, az, ax + w / s, az + h / s)
+    if (jams && !blank()) traffic(view.s)
     const ways = walks().sort((a, b) => a.named - b.named); for (const v of ways) track(c, v, view.s)
     c.setTransform(d, 0, 0, d, 0, 0); const W = w / d, H = h / d, X = (x) => (x - ax) * view.s, Y = (z) => (z - az) * view.s, busy = [[W / 2, 40, W / 2, 32]], fit = (x, y, a, b) => { if (x - a < 4 || x + a > W - 4 || y - b < 4 || y + b > H - 4 || busy.some((q) => Math.abs(q[0] - x) < q[2] + a && Math.abs(q[1] - y) < q[3] + b)) return false; busy.push([x, y, a, b]); return true }
     const text = (t, x, y, col, size, wt = 600) => { c.font = `${wt} ${size}px "Segoe UI","Noto Sans Thai","Leelawadee UI",sans-serif`; c.lineWidth = 3.5; c.lineJoin = 'round'; c.strokeStyle = 'rgba(28,16,12,.88)'; c.strokeText(t, x, y); c.fillStyle = col; c.fillText(t, x, y) }; c.textAlign = 'center'; c.textBaseline = 'middle'; spots = []
@@ -127,7 +128,18 @@ export function cityMap(city, { raw, tiersPromise, places, shops, cars, player, 
     if (view.s > 2.2) for (const q of shops) { const x = X(q.x), y = Y(q.z); if (x < 0 || y < 0 || x > W || y > H) continue; c.font = '500 12px "Segoe UI","Noto Sans Thai",sans-serif'; const l = c.measureText(q.en).width / 2 + 4; if (fit(x, y, l, 8)) { text(q.en, x, y, '#ffd9b0', 12, 500); spots.push([x, y, q, l]) } }
     const p = player(); c.translate(X(p.x), Y(p.z)); c.rotate(-p.yaw); c.beginPath(); c.arc(0, 0, 17, 0, 7); c.fillStyle = 'rgba(255,255,255,.2)'; c.fill(); arrow(c, 1.35)
   }
-  const loop = () => { if (!open) return; if (dirty) draw(); requestAnimationFrame(loop) }
+  // ── Скорость на улицах: каждое направление своим цветом, слева от оси ── Мелкие улицы — только вблизи и только там, где медленно: иначе за зелёным не видно города
+  let jams = true, seen = null; const HUE = ['#4fb86a', '#f2b632', '#e2402f']
+  function traffic(z) {
+    const m = flow(); if (!m) return; seen = m.levels; const top = z > 0.45 ? 4 : 3, wide = Math.max(2.4, Math.min(6, 9 * z)), min = (wide * 0.62) / z, P = HUE.map(() => new Path2D())
+    for (let i = 0; i < m.lines.length; i++) {
+      const [k, side, p] = m.lines[i], v = m.levels[i]; if (k > top || v > 2 || (k > 3 && !v)) continue; const o = side ? Math.max(side, min) : 0, q = P[v], n = p.length
+      for (let j = 0; j < n; j += 2) { const a = j ? j - 2 : 0, b = j < n - 2 ? j + 2 : j, dx = p[b] - p[a], dz = p[b + 1] - p[a + 1], l = Math.hypot(dx, dz) || 1, X = p[j] + (dz / l) * o, Z = p[j + 1] - (dx / l) * o; j ? q.lineTo(X, Z) : q.moveTo(X, Z) }
+    }
+    c.lineCap = c.lineJoin = 'round'; P.forEach((q, i) => { c.lineWidth = (wide + 1.6) / z; c.strokeStyle = 'rgba(28,16,12,.55)'; c.stroke(q); c.lineWidth = wide / z; c.strokeStyle = HUE[i]; c.stroke(q) })
+  }
+  const jamKey = el.querySelector('#flow'); jamKey.onclick = () => { jams = !jams; jamKey.setAttribute('aria-pressed', jams); dirty = true }
+  const loop = () => { if (!open) return; if (jams && !dirty) { const m = flow(); if (m && m.levels !== seen) dirty = true } if (dirty) draw(); requestAnimationFrame(loop) }
   const show = (v) => { if (v === open) return; open = v; el.hidden = !v; if (v) { const p = player(); view.x = p.x; view.z = p.z; view.s = Math.max(min(), p.y > 250 ? min() : 0.55); limit(); cv.focus({ preventScroll: true }); loop() } }
   // Линия под пальцем: ближе десяти точек экрана
   const onLine = (x, z) => { let r = null, d0 = 10 / view.s; for (const w of walks()) for (const l of w.legs) for (let i = 2; i < l.length; i += 2) { const ax = l[i - 2] / 10, az = l[i - 1] / 10, dx = l[i] / 10 - ax, dz = l[i + 1] / 10 - az, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), d = Math.hypot(ax + dx * k - x, az + dz * k - z); if (d < d0) { d0 = d; r = w } } return r }
