@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { tourTrack } from './tour.js'
 // Управление как в шутере: мышь — взгляд, WASD — туда, куда смотришь. Пешком и в полёте одинаково.
 const SENS = 0.0021, EYE = 1.7, ease = (k) => k * k * (3 - 2 * k), clamp = T.MathUtils.clamp
 export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on }) {
@@ -23,8 +24,14 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
   addEventListener('keyup', (q) => keys.delete(q.code)); addEventListener('blur', () => { keys.clear(); vel.set(0, 0, 0) })
   // ── Перелёты и облёт ──
   c.cancel = () => { if (flight?.land) return; if (flight) { flight = null; sync() } c.stopTour() }
-  c.stopTour = () => { if (!c.tour) return; c.tour = false; sync(); on.tour(false) }
-  c.startTour = () => { if (c.mode === 'walk') c.setMode('fly'); flight = null; c.tour = true; tk = 0; on.tour(true) }
+  c.stopTour = () => { if (!c.tour) return; c.tour = false; if (!flight) sync(); on.tour(false) }
+  // Облёт: сначала плавно долетаем до ближайшей точки трассы, потом идём по ней с разгоном
+  let track = null, warm = 0, seen = -1; const spot = { p: new T.Vector3(), yaw: 0, pitch: 0, i: 0 }
+  c.tourAt = () => [tk, track?.total || 0]
+  c.startTour = () => {
+    track ||= tourTrack(tourPath, hit); tk = track.near(cam.position); track.at(tk, spot); warm = 0; seen = -1
+    const d = new T.Vector3(0, 0, -60).applyEuler(new T.Euler(spot.pitch, spot.yaw, 0, 'YXZ')).add(spot.p); c.ride(spot.p.toArray(), d.toArray()); c.tour = true; on.tour(true)
+  }
   // Дуга перелёта. Если она задевает крышу, летим иначе: вверх, поверху, вниз
   const arc = (f, q) => { const far = Math.hypot(f.p0.x - f.p1.x, f.p0.z - f.p1.z); return f.p0.y + (f.p1.y - f.p0.y) * q + (f.flat ? 0 : Math.sin(q * Math.PI) * Math.min(260, far * 0.16)) }
   const plan = (f) => { const far = Math.hypot(f.p0.x - f.p1.x, f.p0.z - f.p1.z), n = Math.ceil(far / 1.5); let roof = 0, bad = false; for (let i = 0; i <= n; i++) { const q = i / n || 0, o = hit(f.p0.x + (f.p1.x - f.p0.x) * q, f.p0.z + (f.p1.z - f.p0.z) * q, 0); if (!o) continue; roof = Math.max(roof, o.h); if (arc(f, q) < o.h + 1) bad = true } if (bad) { f.top = Math.max(roof + 4, f.p0.y, f.p1.y); f.sec = Math.max(f.sec, 1.4) } return f }
@@ -70,7 +77,7 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
   const TOP = 1200, RUN = 25; let held = 0
   c.move = (dt) => {
     const p = cam.position
-    if (c.tour) { const n = tourPath.length; tk += dt; let i = 0, a = tk; while (a > tourPath[i % n][2]) a -= tourPath[i++ % n][2]; const P = (j) => tourPath[(j + n * 9) % n], k = a / P(i)[2], cr = (w) => new T.CatmullRomCurve3([P(i - 1)[w], P(i)[w], P(i + 1)[w], P(i + 2)[w]].map((v) => new T.Vector3(...v)), false, 'centripetal').getPoint((1 + ease(k)) / 3); p.copy(cr(0)); const o = hit(p.x, p.z, p.y - 6); if (o) p.y = o.h + 6; cam.lookAt(cr(1)); return }
+    if (c.tour && !flight) { warm = Math.min(1, warm + dt / 2.5); tk += dt * ease(warm); track.at(tk, spot); p.copy(spot.p); cam.rotation.set(spot.pitch, spot.yaw, 0, 'YXZ'); if (spot.i !== seen) on.sight((seen = spot.i)); return }
     if (flight?.ride) {
       const f = flight, P = f.ride, n = P.length - 1; f.k = Math.min(1, f.k + dt / f.sec); const s = glide(f.k) * n; along(P, s, p)
       // Взгляд догоняет место с ограниченной скоростью
