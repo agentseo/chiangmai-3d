@@ -79,7 +79,8 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
   const TOP = 1200, RUN = 25; let held = 0
   c.move = (dt) => {
     const p = cam.position
-    if (c.tour && !flight) { if (document.querySelector('dialog[open]')) return; warm = Math.min(1, warm + dt / 2.5); tk += dt * ease(warm); track.at(tk, spot); p.copy(spot.p); cam.rotation.set(spot.pitch, spot.yaw, 0, 'YXZ'); if (spot.i !== seen) on.sight((seen = spot.i)); return }
+    if (c.tour && document.querySelector('dialog[open]')) return
+    if (c.tour && !flight) { warm = Math.min(1, warm + dt / 2.5); tk += dt * ease(warm); track.at(tk, spot); p.copy(spot.p); cam.rotation.set(spot.pitch, spot.yaw, 0, 'YXZ'); if (spot.i !== seen) on.sight((seen = spot.i)); return }
     if (flight?.ride) {
       const f = flight, P = f.ride, n = P.length - 1; f.k = Math.min(1, f.k + dt / f.sec); const s = glide(f.k) * n; along(P, s, p)
       // Взгляд догоняет место с ограниченной скоростью

@@ -19,3 +19,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+The licence above covers the source code of this repository (src/, tools/,
+web/api/ and the built scripts and pages made from it). It does not cover the
+data, texts, models, textures and pictures. Those keep their own licences,
+listed with their authors in SOURCES.md. Among them:
+
+- map data packed in web/ (city.bin, data.bin, walks.json and others):
+  Open Database License 1.0 and CC BY 4.0
+- web/facts.json, web/cards.json, web/stories.json (retold from Wikipedia):
+  CC BY-SA 4.0
+- web/models/chiangman.glb and web/tex/palm.webp: CC BY 4.0
