@@ -26,6 +26,8 @@ export function sky(renderer, scene, hdr, hu = 0.609619) {
  gl_FragColor=vec4(c,1.);}` }))
   dome.frustumCulled = false; dome.renderOrder = -100; scene.add(dome)
   const sun = new T.DirectionalLight(0xffffff, 3); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.35; Object.assign(sun.shadow.camera, { near: 10, far: 2600 }); scene.add(sun, sun.target)
+  // Свет, отскочивший от освещённой земли на стены и под навесы
+  const back = new T.HemisphereLight(0x000000, 0xffffff, 0); scene.add(back)
   scene.fog = new T.FogExp2(0xffffff, 0.0001)
   const pm = new T.PMREMGenerator(renderer), es = new T.Scene(); let rt = null, sm = T.MathUtils.smoothstep
   const C = (a) => new T.Color(...a), mix = (stops, x) => { let i = 0; while (i < stops.length - 2 && x > stops[i + 1][0]) i++; const [a, p] = stops[i], [b, q] = stops[i + 1]; return C(p).lerp(C(q), T.MathUtils.clamp((x - a) / (b - a), 0, 1)) }
@@ -39,7 +41,7 @@ export function sky(renderer, scene, hdr, hu = 0.609619) {
     if (y > -0.05) { state.dir.copy(s); state.dir.y = Math.max(0.075, s.y); state.dir.normalize(); sun.color.copy(mix([[-0.05, [1, 0.35, 0.14]], [0.08, [1, 0.56, 0.28]], [0.3, [1, 0.84, 0.64]], [0.7, [1, 0.95, 0.86]]], y)); sun.intensity = 0.0 + 4.2 * sm(y, -0.045, 0.16) + 0.02 } else { state.dir.set(-0.45, 0.75, 0.4).normalize(); sun.color.set(0x8fa8e0); sun.intensity = 0.3 * sm(-y, 0.05, 0.16) }
     const lum = 0.035 + 0.62 * sm(y, -0.12, 0.3); state.day = sm(y, -0.12, 0.3); u.ov.value = w.cloud; u.gray.value.setRGB(0.95, 1, 1.06).multiplyScalar(lum * (1 - w.dark * 0.78)); sun.intensity *= (1 - 0.94 * Math.min(1, w.cloud)) * (1 - 0.5 * w.smoke); sun.color.lerp(C([1, 0.62, 0.34]), w.smoke * 0.6)
     scene.fog.color.copy(u.hor.value).multiplyScalar(0.55 + 0.35 * day).lerp(C([0.5, 0.33, 0.26]), u.wh.value * 0.35).lerp(u.gray.value, Math.min(1, w.cloud)).lerp(C([0.60, 0.47, 0.32]).multiplyScalar(0.06 + 0.94 * state.day), w.smoke * 0.85); scene.fog.density = w.fog; u.fcol.value.copy(scene.fog.color); u.mist.value.set(Math.max(sm(w.fog, 0.0002, 0.004), w.smoke * 0.93), w.smoke > 0.3 ? 1.6 : T.MathUtils.lerp(9, 0.55, sm(w.fog, 0.0005, 0.006)))
-    es.add(dome); u.disc.value = 0; u.env.value = 1; const old = rt; rt = pm.fromScene(es, 0, 0.1, 200, { size: 128 }); u.disc.value = 1; u.env.value = 0; scene.add(dome); old?.dispose(); scene.environment = rt.texture; amb = scene.environmentIntensity = (0.62 + 0.4 * nt) * (1 + 0.45 * w.cloud * (1 - w.dark))
+    es.add(dome); u.disc.value = 0; u.env.value = 1; const old = rt; rt = pm.fromScene(es, 0, 0.1, 200, { size: 128 }); u.disc.value = 1; u.env.value = 0; scene.add(dome); old?.dispose(); scene.environment = rt.texture; back.groundColor.copy(sun.color).multiply(C([1, 0.92, 0.8])); back.intensity = state.look ? sun.intensity * (0.06 + 0.24 * Math.max(0, y)) : 0; amb = scene.environmentIntensity = (state.look ? 0.92 : 1) * (0.62 + 0.4 * nt) * (1 + 0.45 * w.cloud * (1 - w.dark))
     state.expo = (1 - 0.14 * w.dark) * T.MathUtils.lerp(0.84 - 0.22 * u.wh.value, 1.25, U.night.value); state.dusk = u.wh.value; state.y = y
   }
   let lit = 0; state.flash = (f) => { if (f === lit) return; lit = f; u.fl.value = f * 1.1; scene.environmentIntensity = amb * (1 + f * 1.5) }
@@ -98,7 +100,7 @@ function cards(n, w, y0, h, top) {
 export function trees(scene, list, tex) {
   const mat = (map) => patch(new T.MeshStandardMaterial({ map, alphaTest: 0.42, color: 0xffffff, side: T.DoubleSide, roughness: 1, alphaToCoverage: true, envMapIntensity: 1.15 }), 'foliage', { vert: 'attribute vec3 plane;varying float vEdge,vShade;\n', frag: 'varying float vEdge,vShade;\n', vertex: { begin_vertex: `#include <begin_vertex>
  {vec3 pn=normalize(mat3(instanceMatrix)*plane);vec3 cw=(instanceMatrix*vec4(0.,.5,0.,1.)).xyz-(isOrthographic?vec3(0.):cameraPosition);vEdge=isOrthographic?1.:abs(dot(pn,normalize(cw)));if(plane.y>.5&&!isOrthographic)vEdge=max(0.,vEdge-.32);vShade=mix(.5,1.12,smoothstep(.35,.95,position.y));}
- {float ph=instanceMatrix[3].x*.13+instanceMatrix[3].z*.17;transformed.x+=sin(time*1.1+ph)*.014*position.y;transformed.z+=cos(time*.9+ph)*.01*position.y;}` }, fragment: { alphatest_fragment: 'diffuseColor.a*=smoothstep(.12,.42,vEdge);diffuseColor.rgb*=vShade;\n#include <alphatest_fragment>', normal_fragment_begin: 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;', emissivemap_fragment: 'totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.62,.3)*night*.10;' } })
+ {float ph=instanceMatrix[3].x*.13+instanceMatrix[3].z*.17;transformed.x+=sin(time*1.1+ph)*.014*position.y;transformed.z+=cos(time*.9+ph)*.01*position.y;}` }, fragment: { dithering_fragment: '#include <dithering_fragment>\n gl_FragColor.a*=1.5;' /* метка листвы для post.js: плоские картинки в углах не темнеют */, alphatest_fragment: 'diffuseColor.a*=smoothstep(.12,.42,vEdge);diffuseColor.rgb*=vShade;\n#include <alphatest_fragment>', normal_fragment_begin: 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;', emissivemap_fragment: 'totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.62,.3)*night*.10;' } })
   const nt = (list.length / 3) | 0, c = new T.Color()
   const tMats = new Float32Array(nt * 16), tCols = new Uint32Array(nt)
   const pMats = new Float32Array(((nt * 0.15) | 0 + 64) * 16), pCols = new Uint32Array(((nt * 0.15) | 0) + 64)
