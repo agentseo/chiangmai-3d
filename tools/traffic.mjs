@@ -22,12 +22,12 @@ const part = { twin() { const a = build(city, 3000, 3000, 60).S, b = build(city,
     // Кузов: прямоугольник; накладываются, если ни одна сторона их не разделяет
     const box = (i) => { const c = Math.cos(S.yaw[i]), q = Math.sin(S.yaw[i]), l = S.size[i] / 2, w = W[S.kind[i]] / 2; return [[l, w], [l, -w], [-l, -w], [-l, w]].map(([a, b]) => [S.X[i] + q * a + c * b, S.Z[i] + c * a - q * b]) }
     const apart = (A, B) => { for (const r of [A, B]) for (let k = 0; k < 2; k++) { const n = [r[k + 1][1] - r[k][1], r[k][0] - r[k + 1][0]], p = (s) => s.map((v) => v[0] * n[0] + v[1] * n[1]), a = p(A), b = p(B); if (Math.max(...a) <= Math.min(...b) || Math.max(...b) <= Math.min(...a)) return true } return false }
-    const hard = [], hitBy = new Set(), jam = new Set(), wait = new Map(), long = new Map(), rights = new Map(), on = new Int32Array(S.count).fill(-1), greens = new Map(); let pairs = 0, pass = 0, own = 0, common = 0
+    const hard = [], hitBy = new Set(), jam = new Set(), wait = new Map(), long = new Map(), rights = new Map(); let pairs = 0, pass = 0; const sides = [[0, 0], [0, 0]], first = (e) => { const p = net.phases[net.sig[e]], q = net.phases[net.sig[other.get(e)]]; return p.at < q.at ? 0 : 1 }
     for (let n = 0; n < T; n++) {
       const v0 = S.v.slice(), e0 = S.edge.slice(), c0 = S.conn.slice(); S.step(); const inside = new Map()
       for (let i = 0; i < S.count; i++) {
         const e = S.edge[i]; if (e < 0) continue
-        if (e !== e0[i] && e0[i] >= 0 && two.has(e0[i])) { pass++; on[i] = c0[i]; if (net.bend[c0[i]] > 0) rights.set(e0[i], (rights.get(e0[i]) || 0) + 1) }
+        if (e !== e0[i] && e0[i] >= 0 && two.has(e0[i])) { pass++; if (net.bend[c0[i]] > 0) rights.set(e0[i], (rights.get(e0[i]) || 0) + 1) }
         // Внутри: от стоп-линии до выхода хвоста
         const c = S.past[i] >= 0 ? S.past[i] : two.has(e) && S.hold[i] >= 0 && net.len[e] - S.s[i] - net.halt[e] - S.size[i] / 2 < 0 ? S.hold[i] : -1, f = c < 0 ? -1 : net.from[c]
         if (f >= 0 && two.has(f)) (inside.get(f) || inside.set(f, []).get(f)).push([i, c])
@@ -36,13 +36,13 @@ const part = { twin() { const a = build(city, 3000, 3000, 60).S, b = build(city,
       for (const [f, l] of inside) { const o = inside.get(other.get(f)); if (!o || f > other.get(f)) continue
         for (const [i, c] of l) for (const [j, d] of o) { pairs++; if (!apart(box(i), box(j))) hitBy.add(`${at(f)} ${net.bend[c]}/${net.bend[d]}`) } }
       // Встречный прямой резко тормозит, пока внутри чужой правый поворот, а не из-за своей передней машины
-      for (const e of two) { const o = other.get(e); if (!(inside.get(o) || []).some(([, c]) => net.bend[c] > 0)) continue; for (let l = net.rowOff[e]; l < net.rowOff[e + 1]; l++) { const i = S.head[l]; if (i >= 0 && e0[i] === e && net.bend[S.conn[i]] < 1 && S.hold[i] < 0 && !(inside.get(e) || []).length && S.light[net.sig[e]] === 2 && net.len[e] - S.s[i] < 60 && (S.v[i] - v0[i]) / 0.1 < -4.05) hard.push(`${at(e)} ${((S.v[i] - v0[i]) / 0.1).toFixed(1)}`) } }
-      for (const e of two) for (const [i, c] of inside.get(e) || []) if (net.bend[c] > 0 && S.edge[i] !== e0[i] && e0[i] === e) S.light[net.sig[other.get(e)]] ? common++ : own++
+      for (const e of two) { const o = other.get(e); if (!(inside.get(o) || []).some(([, c]) => net.bend[c] > 0)) continue; for (let l = net.rowOff[e]; l < net.rowOff[e + 1]; l++) { const i = S.head[l]; if (i >= 0 && e0[i] === e && net.bend[S.conn[i]] < 1 && S.hold[i] < 0 && S.light[net.sig[e]] === 2 && net.len[e] - S.s[i] < 60 && (S.v[i] - v0[i]) / 0.1 < -4.05) hard.push(`${at(e)} ${((S.v[i] - v0[i]) / 0.1).toFixed(1)}`) } }
+      for (const e of two) for (const [i, c] of inside.get(e) || []) if (net.bend[c] > 0 && S.edge[i] !== e0[i] && e0[i] === e) sides[first(e)][S.light[net.sig[other.get(e)]] ? 0 : 1]++
       for (const e of two) { const g = S.light[net.sig[e]]; if (!g && !S.light[net.sig[other.get(e)]]) for (const [i] of inside.get(e) || []) { const ph = net.phases[net.sig[e]], b = net.phases[net.sig[other.get(e)]], since = Math.min(...[ph, b].map((p) => (((S.st.t + p.shift - p.at) % p.cycle) + p.cycle) % p.cycle - p.len - 3)); if (since > 8 && S.v[i] < 0.3 && S.since[i] > 3 && S.edge[i] === e) jam.add(`${at(e)} ${since.toFixed(0)} с`) } }
     }
     const nets = [...two].filter((e) => net.live[e] && [...Array(net.succOff[e + 1] - net.succOff[e])].some((_, k) => net.bend[net.succOff[e] + k] > 0)), say = (l) => [...l].slice(0, 5).join(' | ')
     ok(`встречному не приходится резко тормозить: ${hard.length} ${say(hard)}`, !hard.length); ok(`кузова встречных внутри не накладываются (${pairs} пар): ${hitBy.size} ${say(hitBy)}`, !hitBy.size && pairs > 100)
-    ok(`направо едут и в просвет, и в своё время: ${common} и ${own}`, common > 50 && own > 50); ok(`никто не ждёт поворота дольше трёх циклов: ${long.size} ${say([...long].map((v) => v.join(' ')))}`, !long.size); ok(`после красного внутри никто не застрял: ${jam.size} ${say(jam)}`, !jam.size)
+    ok(`направо едут и в просвет, и в своё время: первая сторона ${sides[0].join(' и ')}, вторая ${sides[1].join(' и ')}`, sides.flat().every((v) => v > 50)); ok(`никто не ждёт поворота дольше трёх циклов: ${long.size} ${say([...long].map((v) => v.join(' ')))}`, !long.size); ok(`после красного внутри никто не застрял: ${jam.size} ${say(jam)}`, !jam.size)
     const dry = nets.filter((e) => !rights.get(e)); console.log(`   подъездов ${two.size}, с правым поворотом ${nets.length}, проехало ${pass}, без единого поворота ${dry.length}: ${dry.slice(0, 6).map(at).join(' | ')}`)
   },
   jam() { const { S } = build(city, 6000, 6000, 60); const l = []; for (let m = 0; m < 8; m++) { run(S, 900); const q = speed(S); l.push(q.kmh); console.log(`   ${(m + 1) * 15} мин: ${q.kmh.toFixed(1)} км/ч, дольше 3 мин стоят ${q.still}, поездок ${S.st.done}, убрано ${S.st.gone}`) } ok(`за 2 часа в час пик район не встаёт: ${l[0].toFixed(1)} → ${l.at(-1).toFixed(1)} км/ч`, l.at(-1) > l[0] * 0.8); ok(`убранных машин ${S.st.gone} на ${S.st.done} поездок (предел 0,5 %)`, S.st.gone <= S.st.done * 0.005) } }
