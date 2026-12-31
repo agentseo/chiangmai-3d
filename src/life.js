@@ -4,7 +4,7 @@ import { walker } from './body.js'
 import { FAR as NIGH, KEEP } from './folk.js'
 import { pairs, big } from './city.js'
 import { junctions, plain, lightOf, leftOf } from './junctions.js'
-import { KINDS, kindOf, local, remote } from './traffic/engine.js'
+import { tick, KINDS, kindOf, local, remote } from './traffic/engine.js'
 const PAINT = 0xffffff, GLASS = 0x0c1420, RUBBER = 0x0a0c10, CHROME = 0x8f9aa8, HEAD = glow(0xfff0cf, 3.6), TAIL = glow(0xff1a10, 2.6)
 // Кузова: профиль сбоку, протянутый на ширину (приём hull из прежнего проекта автора).
 function hull(profile, half, c, tuck = () => 1) {
@@ -59,7 +59,7 @@ function writeCarMat(arr, o, x, y, z, yaw, tilt) {
 // Цифры отсчёта на светофоре одной картинкой. В проверках страницы нет, там картинка не нужна
 const figures = () => {
   if (typeof document === 'undefined') return new T.Texture()
-  const sheet = document.createElement('canvas'); sheet.width = 640; sheet.height = 96; const g = sheet.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 640, 96); g.fillStyle = '#fff'; g.font = '700 92px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; for (let i = 0; i < 10; i++) g.fillText(i, i * 64 + 32, 52)
+  const sheet = document.createElement('canvas'); sheet.width = 704; sheet.height = 96; const g = sheet.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 704, 96); g.fillStyle = '#fff'; g.font = '700 92px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; for (let i = 0; i < 11; i++) g.fillText('0123456789–'[i], i * 64 + 32, 52) // черта — срок неизвестен
   const x = new T.CanvasTexture(sheet); x.generateMipmaps = false; x.minFilter = T.LinearFilter; return x // без уменьшенных копий: на стыке двух цифр они дают серую полосу
 }
 // count — мест под машины, want — сколько их в городе сейчас
@@ -80,7 +80,7 @@ export function traffic(scene, city, info, count = 3200, want = count) {
     })
   }
   // Светофоры
-  const poles = [], heads = [], LAMP = [[4, 0.15, 0.08], [4, 2, 0.1], [0.1, 3, 0.9]]
+  const poles = [], heads = [], LAMP = [[4, 0.15, 0.08], [4, 2, 0.1], [0.1, 3, 0.9]], OFF = [0.12, 0.08, 0.02]
   for (const q of cross.poles) { poles.push([mat4(q.x, 0, q.z, q.yaw)]); heads.push({ sig: q.phase, yaw: q.yaw, x: q.x + Math.sin(q.yaw) * 0.25, z: q.z + Math.cos(q.yaw) * 0.25 }) }
   const pm = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })
   lod(scene, 'signal', pm, poles, [[600, merge([{ geo: new T.CylinderGeometry(0.08, 0.1, 3.6, 8), y: 1.8, c: 0x3a3f44 }, brick(0, 4.1, 0, 0.42, 1.25, 0.3, 0x14161a), brick(0, 5.02, 0, 0.72, 0.56, 0.24, 0x14161a), brick(0, 0.4, 0, 0.3, 0.8, 0.3, 0xd8a820)])]], { shadow: 1 })
@@ -90,17 +90,21 @@ export function traffic(scene, city, info, count = 3200, want = count) {
   scene.add(live(hm))
   // Отсчёт секунд над сигналом: две цифры из общей картинки. На жёлтый табло пустое
   const digits = figures(), board = new T.PlaneGeometry(0.62, 0.46), num = new T.InstancedBufferAttribute(new Float32Array(heads.length), 1).setUsage(T.DynamicDrawUsage); board.setAttribute('num', num)
-  const dm = new T.InstancedMesh(board, patch(new T.MeshBasicMaterial({ toneMapped: false }), 'count', { uniforms: { digits: { value: digits } }, vert: 'attribute float num;varying float vN;varying vec2 vQ;', vertex: { begin_vertex: '#include <begin_vertex>\n vN=num;vQ=uv;' }, frag: 'uniform sampler2D digits;varying float vN;varying vec2 vQ;', fragment: { color_fragment: '#include <color_fragment>\n {float n=floor(vN+.5),r=step(.5,vQ.x),d=r>.5?mod(n,10.):floor(n/10.);float on=r<.5&&n<10.?0.:texture2D(digits,vec2((d+clamp(fract(vQ.x*2.),.02,.98))/10.,vQ.y)).r;diffuseColor.rgb=mix(vec3(.012),diffuseColor.rgb,on);}' } }), heads.length)
+  const dm = new T.InstancedMesh(board, patch(new T.MeshBasicMaterial({ toneMapped: false }), 'count', { uniforms: { digits: { value: digits } }, vert: 'attribute float num;varying float vN;varying vec2 vQ;', vertex: { begin_vertex: '#include <begin_vertex>\n vN=num;vQ=uv;' }, frag: 'uniform sampler2D digits;varying float vN;varying vec2 vQ;', fragment: { color_fragment: '#include <color_fragment>\n {float n=floor(vN+.5),r=step(.5,vQ.x),d=n<0.?10.:r>.5?mod(n,10.):floor(n/10.);float on=r<.5&&n<10.&&n>=0.?0.:texture2D(digits,vec2((d+clamp(fract(vQ.x*2.),.02,.98))/11.,vQ.y)).r;diffuseColor.rgb=mix(vec3(.012),diffuseColor.rgb,on);}' } }), heads.length)
   dm.name = 'count'; dm.frustumCulled = false; dm.count = 0; dm.instanceColor = new T.InstancedBufferAttribute(new Float32Array(heads.length * 3), 3); scene.add(live(dm))
   let last = -9
   const nArr = {}; for (const k of kinds) nArr[k] = [0, 0, 0]
   const flow = typeof Worker === 'undefined' || typeof document === 'undefined' ? local(city, all, want, 60) : remote(city, all, want, 60); muster()
-  let beat = 0
+  // Часы движения: обычно время сцены + 60 с, при ускорении уходят вперёд, но не дальше последнего снимка модели. rate — просили, real — вышло на деле
+  let beat = 0, lead = 60, rate = 1, real = 1, clock = 60, shownAt = 0; const lamps = new Map()
+  const lamp = (w, t) => { const c = lamps.get(w.group); return c ? [c[1][w.i], c[2][w.i]] : [lightOf(w, t), leftOf(w, t)] }
   return {
+    heads, groups: cross.groups, signal: (g, cmd) => flow.signal(g, cmd), watch: (g) => flow.watch(g), report: () => flow.report(), get rate() { return rate }, set rate(v) { rate = v; real = v }, get real() { return real }, get clock() { return clock },
     cars, edges: flow.edges, streets: () => flow.streets(), get ready() { return flow.ready }, get settled() { return flow.settled !== false }, crowd: (n, now) => flow.crowd(Math.min(count, Math.round(n)), now),
     nearCount() { let s = 0; for (const k in mesh) s += mesh[k][0].count; return s },
     update(dt, t, eye) {
-      flow.frame(dt, t + 60, eye); muster(); beat++
+      if (rate > 1) { const was = clock, want = t + lead + dt * (rate - 1); clock = tick(was, want, flow.limit()); lead = clock - t; if (dt > 0) real += ((clock - was) / dt - real) * Math.min(1, dt) } else clock = t + lead
+      flow.frame(dt, clock, eye, rate); muster(); beat++
       const fresh = beat % 4 === 1
       for (let i = 0; i < kinds.length; i++) { const q = nArr[kinds[i]]; q[0] = q[1] = 0; if (fresh) q[2] = 0 }
       const ex = eye.x, ey = eye.y, ez = eye.z
@@ -126,13 +130,13 @@ export function traffic(scene, city, info, count = 3200, want = count) {
           }
         }
       }
-      if (heads.length && t - last > 0.4) {
-        last = t; let shown = 0
+      const now = performance.now() / 1000; if (heads.length && (now - shownAt > 0.15 || t < last || t - last > 0.4)) {
+        shownAt = now; last = t; let shown = 0; lamps.clear(); for (const l of flow.lamps()) lamps.set(l[0], l)
         const ma = hm.instanceMatrix.array, ca = hm.instanceColor.array
         for (let i = 0; i < heads.length; i++) {
-          const h = heads[i], g = lightOf(h.sig, t + 60), c = LAMP[g], o3 = i * 3
+          const h = heads[i], [g0, sec] = lamp(h.sig, clock), g = g0 === 3 ? 1 : g0, c = g0 === 3 && now % 1 > 0.5 ? OFF : LAMP[g], o3 = i * 3
           ma[i * 16 + 13] = 4.48 - g * 0.38; ca[o3] = c[0]; ca[o3 + 1] = c[1]; ca[o3 + 2] = c[2]
-          if (g !== 1 && Math.hypot(h.x - ex, h.z - ez) < 180) { writeMat4(dm.instanceMatrix.array, shown * 16, h.x + Math.sin(h.yaw) * -0.12, 5.02, h.z + Math.cos(h.yaw) * -0.12, h.yaw, 1); num.array[shown] = Math.min(99, Math.ceil(leftOf(h.sig, t + 60))); dm.instanceColor.array.set(c, shown * 3); shown++ }
+          if (g !== 1 && Math.hypot(h.x - ex, h.z - ez) < 180) { writeMat4(dm.instanceMatrix.array, shown * 16, h.x + Math.sin(h.yaw) * -0.12, 5.02, h.z + Math.cos(h.yaw) * -0.12, h.yaw, 1); num.array[shown] = sec > 98.5 ? -1 : Math.ceil(sec - 1e-3); dm.instanceColor.array.set(c, shown * 3); shown++ }
         }
         dm.count = shown; dm.instanceMatrix.needsUpdate = dm.instanceColor.needsUpdate = num.needsUpdate = true
         hm.instanceColor.needsUpdate = hm.instanceMatrix.needsUpdate = true

@@ -1,7 +1,7 @@
 // Модель движения в целом, без графики. node tools/traffic.mjs [twin|demand|queue|jam|skip|turn|weave|night|morning|evening|heat|sync] — без имени все; части независимы
 import fs from 'node:fs'
 import zlib from 'node:zlib'
-import { build, remote, crowdAt, RUSH } from '../src/traffic/engine.js'
+import { build, remote, tick, crowdAt, RUSH } from '../src/traffic/engine.js'
 const city = JSON.parse(zlib.gunzipSync(fs.readFileSync('web/city.bin'))), only = process.argv[2], ok = (n, v) => { if (!v) process.exitCode = 1; console.log(v ? 'ДА ' : 'НЕТ', n) }
 const run = (S, sec) => { for (let i = 0; i < sec * 10; i++) S.step() }, speed = (S) => { let n = 0, s = 0, still = 0; for (let i = 0; i < S.count; i++) if (S.edge[i] >= 0) { n++; s += S.v[i]; if (S.since[i] > 180) still++ } return { kmh: (s / n) * 3.6, still, n } }
 const hours = (h, goal) => { const { S, net } = build(city, RUSH, Math.round(RUSH * crowdAt(h)), 60); run(S, 300); let m = 0, t = 0; for (let n = 0; n < 3000; n++) { S.step(); if (n % 10) continue; for (let i = 0; i < S.count; i++) { const e = S.edge[i]; if (e >= 0 && net.k[e] <= 3) (m += S.v[i]), t++ } } const v = (m / t) * 3.6; ok(`${h} ч, крупные улицы: ${v.toFixed(1)} км/ч, у TomTom ${goal} (допуск 15 %)`, Math.abs(v / goal - 1) < 0.15) }
@@ -56,7 +56,7 @@ const part = { twin() { const a = build(city, 3000, 3000, 60).S, b = build(city,
     let q = 5, now = 0, box = [], w = null; const rnd = () => ((q = (q * 1664525 + 1013904223) >>> 0), q / 4294967296), STRIDE = 6
     globalThis.Worker = class { constructor() { w = this; this.T = 60; this.pool = 4; this.want = 0; this.mine = box = [] } postMessage(d) { this.at = Math.max(this.at || 0, now + 0.001); this.mine.push([this.at, () => this.take(d)]) }
       take(d) { const say = (m) => this.mine.push([now + 0.001 + rnd() * 0.004, () => this.onmessage({ data: m })]); if (d.city) return say({ ready: true }); if (d.cars) this.pool++; if (d.streets) return say({ levels: [this.want], lines: d.streets > 1 ? [] : null }); if (d.t === undefined) return
-        if (d.want !== undefined) { this.want = d.want; if (d.now) this.T = d.t } if (d.t - this.T > 5) this.T = d.t; do this.T += 0.1; while (this.T < d.t + 0.2); if (!this.pool) return; this.pool--; const c = new Float32Array(STRIDE); c[0] = this.T; say({ t: this.T, cars: c }) } }
+        if (d.want !== undefined) { this.want = d.want; if (d.now) this.T = d.t } if (d.t - this.T > 5) this.T = d.t; do this.T += 0.1; while (this.T < d.t + 0.2 * (d.rate || 1)); if (!this.pool) return; this.pool--; const c = new Float32Array(STRIDE); c[0] = this.T; say({ t: this.T, cars: c }) } }
     const real = performance.now; performance.now = () => 1e4 + now * 1000
     let froze = 0, wrong = 0, back = 0; const city = { roads: [], signs: [], furn: {}, box: [] }
     for (let n = 0; n < 400; n++) {
@@ -64,6 +64,10 @@ const part = { twin() { const a = build(city, 3000, 3000, 60).S, b = build(city,
       pass(1 + rnd(), scene); const hour = 100 + n; m.crowd(hour, rnd() < 0.7); if (rnd() < 0.5) pass(rnd() * 0.05, scene); let seen = null; pass(0.3, () => (seen = m.streets())); if (w.want !== hour || seen?.levels[0] !== hour) wrong++
       pass(0.5, scene); x = all[0].x; pass(1, () => { scene(); if (all[0].x < x - 0.11) back++; x = all[0].x }); if (Math.abs(all[0].x - t) > 0.3) froze++
     }
+    // Движение в четыре раза быстрее: на быстром потоке идёт почти вчетверо, на медленном просто медленнее, но без скачков
+    const four = [0.004, 0.3].map((slow) => { now = 0; const all = [{ x: 0 }], m = remote(city, all, 1, 60); let t = 60, c = 60, x = 0, jump = 0; const eye = { x: 0, z: 0 }, plain = w.take; w.take = function (d) { const l = this.mine.length; plain.call(this, d); for (const q of this.mine.slice(l)) q[0] = now + slow }
+      for (let i = 0; i < 1200; i++) { now += 1 / 60; for (;;) { box.sort((a, b) => a[0] - b[0]); if (!box.length || box[0][0] > now) break; box.shift()[1]() } t += 1 / 60; const was = c; c = i < 60 ? t : tick(c, c + 4 / 60, m.limit()); m.frame(1 / 60, c, eye, i < 60 ? 1 : 4); if (i > 70 && (c < was || all[0].x < x - 1e-3 || all[0].x > x + 0.85)) jump++; x = all[0].x } return [(c - 61) / 19, jump, Math.abs(x - c)] })
+    ok(`движение ×4: быстрый поток ×${four[0][0].toFixed(1)}, медленный ×${four[1][0].toFixed(1)}, скачков ${four[0][1]} и ${four[1][1]}`, four[0][0] > 3.6 && four[1][0] > 0.5 && !four[0][1] && !four[1][1])
     delete globalThis.Worker; performance.now = real; ok(`новый час и сразу карта, 400 раз: замерло ${froze}, карта со старым часом ${wrong}, скачков назад ${back}`, !froze && !wrong && !back)
   },
   weave() {
