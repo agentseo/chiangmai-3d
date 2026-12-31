@@ -31,10 +31,10 @@ export function tourTrack(path, hit) {
     total, points: L.map((q) => q.p),
     // Ближайшая к камере точка трассы: облёт начинается отсюда
     near(p) { let b = 0, d = 1e18; L.forEach((q, i) => { const e = (q.p.x - p.x) ** 2 + (q.p.z - p.z) ** 2; if (e < d) (d = e), (b = i) }); return t[b] },
-    // Положение и взгляд в момент s; i — у какого кадра мы сейчас
+    // Положение и взгляд в момент s; i — у какого кадра мы сейчас, название — на подлёте
     at(s, out) {
       s = ((s % total) + total) % total; let a = 0, b = m; while (b - a > 1) { const c = (a + b) >> 1; t[c] <= s ? (a = c) : (b = c) }
-      const k = (s - t[a]) / (t[a + 1] - t[a] || 1); out.p.lerpVectors(L[a].p, L[at(a + 1)].p, k); out.yaw = yaw[a] + (yawAt(a + 1) - yaw[a]) * k; out.pitch = pitch[a] + (pitch[at(a + 1)] - pitch[a]) * k; out.i = Math.round(L[a].k * n) % n; return out
+      const k = (s - t[a]) / (t[a + 1] - t[a] || 1); out.p.lerpVectors(L[a].p, L[at(a + 1)].p, k); out.yaw = yaw[a] + (yawAt(a + 1) - yaw[a]) * k; out.pitch = pitch[a] + (pitch[at(a + 1)] - pitch[a]) * k; out.i = Math.floor(L[a].k * n + 0.2) % n; return out
     },
   }
 }

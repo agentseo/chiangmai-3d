@@ -60,7 +60,7 @@ export async function handle(req, db, env) {
     const note = { id: randomUUID(), name: v.name, text: v.text, at: Date.now() }; await db([['LPUSH', 'board', JSON.stringify(note)], ['LTRIM', 'board', 0, KEEP - 1]]); return reply(200, { note })
   } catch (e) { console.error('board', e?.message); return reply(503, { error: 'down' }) }
 }
-const upstash = async (cmds) => {
+export const upstash = async (cmds) => {
   const url = process.env.KV_REST_API_URL, token = process.env.KV_REST_API_TOKEN; if (!url || !token) throw Error('нет базы')
   const r = await fetch(url + '/pipeline', { method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify(cmds), signal: AbortSignal.timeout(5000) }); if (!r.ok) throw Error('база ответила ' + r.status)
   return (await r.json()).map((q) => { if (q.error) throw Error(q.error); return q.result })

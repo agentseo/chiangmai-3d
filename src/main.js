@@ -4,6 +4,7 @@ import { engines } from './engines.js'
 import { grass } from './grass.js'
 import { U, focus, inside, freeze } from './util.js'
 import { pace } from './pace.js'
+import { visits } from './visits.js'
 import { loadCityData, buildHitGrid, buildRoadGrid } from './fast-data.js'
 import { mergeTempleFar, createWarmer } from './opt-scene.js'
 import { facadeArray, photoArray, stripArray, wallMaterial, roofMaterial } from './facades.js'
@@ -382,7 +383,7 @@ async function start() {
   shade = contacts(scene); lake = scene.getObjectByName('lake'); glass = mirror(scene, city.water, () => [lake, turf.mesh, st.pools, ...shade.list.map((q) => q[0])])
   const warmer = createWarmer(r, scene, cam, post.raw)
   if (!shooting) await warmer.warmVisible()
-  bar(0.97, ''); await yieldFrame(); frame(0.016, 0); bar(1, ''); document.body.classList.add('ready')
+  bar(0.97, ''); await yieldFrame(); frame(0.016, 0); bar(1, ''); document.body.classList.add('ready'); if (!shooting) visits(cur())
   if (shooting) { await loadScan(); return shots() }
   let last = performance.now(), T0 = last, tick = 0, place = '', mpx = 1e9, mpz = 0, myaw = 0
   const loop = (now) => {

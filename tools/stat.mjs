@@ -1,0 +1,11 @@
+// Счётчик посещений без сети: node tools/stat.mjs
+import { memory } from './board.mjs'
+import { count } from '../web/api/stat.mjs'
+const ok = (n, v) => { if (!v) process.exitCode = 1; console.log(v ? 'ДА ' : 'НЕТ', n) }, T = Date.parse('2026-12-31T16:59:00Z'); let now = T; const db = memory(() => now)
+const ask = async (method, body, h = {}) => { const r = await count(new Request('https://x.th/api/stat', { method, headers: { host: 'x.th', origin: 'https://x.th', 'user-agent': 'Mozilla', 'x-real-ip': '1.1.1.1', ...h }, body: method === 'GET' ? undefined : typeof body === 'string' ? body : JSON.stringify(body) }), db, 's', now); return [r.status, r.status === 200 ? await r.json() : null] }
+await ask('POST', { open: 1, day: 1, fresh: 1, phone: 1, lang: 'ru', from: 'ru' }); await ask('POST', { sec: 75, min1: 1 }); await ask('POST', { open: 1, day: 0, lang: 'xx', from: 'weird' })
+let d = (await ask('GET'))[1].days; ok('заход, человек, время, откуда', d[0].day === '2026-12-31' && d[0].open === 2 && d[0].people === 1 && d[0].fresh === 1 && d[0].sec === 75 && d[0].min1 === 1 && d[0]['from:ru'] === 1 && d[0]['from:other'] === 1 && !('lang:xx' in d[0]))
+now += 120000; await ask('POST', { open: 1, day: 1, lang: 'en', from: 'hack' }); d = (await ask('GET'))[1].days; ok('новые сутки начинаются в полночь Чиангмая', d.length === 2 && d[0].day === '2027-01-01' && d[0].open === 1)
+ok('чужой сайт, робот и мусор не считаются', (await ask('POST', { open: 1 }, { origin: 'https://evil.com' }))[0] === 403 && (await ask('POST', { open: 1 }, { 'user-agent': 'HeadlessChrome' }))[0] === 204 && (await ask('POST', '{'))[0] === 400 && (await ask('POST', 'null'))[0] === 400 && (await ask('POST', { sec: -5 }))[0] === 400 && (await ask('POST', 'x'.repeat(400)))[0] === 413 && (await ask('GET'))[1].days[0].open === 1)
+await ask('POST', { sec: 1e9 }); ok('невозможное время подрезано', (await ask('GET'))[1].days[0].sec === 7200); let last = 0; for (let i = 0; i < 300; i++) last = (await ask('POST', { open: 1 }, { 'x-real-ip': '9.9.9.9' }))[0]; ok('накрутка с одного адреса остановлена', last === 429 && (await ask('GET'))[1].days[0].open === 241)
+ok('адреса в базе нет', ![...db.m].some(([k, v]) => /1\.1\.1\.1|9\.9\.9\.9/.test(k + JSON.stringify(v))))

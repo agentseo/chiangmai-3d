@@ -12,6 +12,8 @@ export function memory(now = () => Date.now()) {
     case 'SET': if (v) return null; m.set(k, { v: a[0], end: now() + a[3] * 1000 }); return 'OK'
     case 'INCR': { const q = v || m.set(k, { v: 0 }).get(k); return ++q.v }
     case 'EXPIRE': if (v && !v.end) v.end = now() + a[0] * 1000; return 1
+    case 'HINCRBY': { const q = v || m.set(k, { v: {} }).get(k); return (q.v[a[0]] = (q.v[a[0]] || 0) + +a[1]) }
+    case 'HGETALL': return Object.entries(v?.v || {}).flatMap(([f, n]) => [f, String(n)])
     case 'DEL': return +m.delete(k)
     default: throw Error(c) } }
   return Object.assign(async (l) => l.map(run), { m })
