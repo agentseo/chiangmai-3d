@@ -1,7 +1,7 @@
 // Управление пальцами: левая половина экрана — джойстик под пальцем, правая — взгляд, справа внизу кнопки высоты и «Пешком / Полёт».
 // Двойное касание — перелёт в эту точку. pad.x, pad.y — от −1 до 1, pad.run — палец ушёл за край круга, pad.lift — вверх или вниз
 const R = 42, DEAD = 0.14, RUN = 1.3
-export function touch({ canvas, pad, el, knob, up, down, start, aim }) {
+export function touch({ canvas, pad, el, knob, up, down, start, aim, tap = () => false }) {
   let x0 = 0, y0 = 0, last = null, held = null; const thumbs = matchMedia('(pointer: coarse)')
   const free = () => { pad.lift = 0; held = null }, stop = () => { drop(); free() }
   const drop = () => { pad.id = null; pad.x = pad.y = 0; pad.run = false; el.style.translate = knob.style.translate = ''; el.classList.remove('on', 'run') }
@@ -30,7 +30,7 @@ export function touch({ canvas, pad, el, knob, up, down, start, aim }) {
   let down0 = null
   canvas.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') down0 = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp } })
   canvas.addEventListener('pointerup', (e) => {
-    const d = down0; if (d?.id !== e.pointerId) return; down0 = null; if (e.timeStamp - d.t > 260 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 12) return void (last = null)
+    const d = down0; if (d?.id !== e.pointerId) return; down0 = null; if (e.timeStamp - d.t > 260 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 12) return void (last = null); if (tap(e.clientX, e.clientY)) return void (last = null)
     if (last && d.t - last.t < 320 && Math.hypot(d.x - last.x, d.y - last.y) < 34) { last = null; aim(e.clientX, e.clientY) } else last = { x: e.clientX, y: e.clientY, t: e.timeStamp }
   })
   return { mine, grab, drop: stop, free }
