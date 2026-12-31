@@ -26,9 +26,9 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
   c.stopTour = () => { if (!c.tour) return; c.tour = false; sync(); on.tour(false) }
   c.startTour = () => { if (c.mode === 'walk') c.setMode('fly'); flight = null; c.tour = true; tk = 0; on.tour(true) }
   // Дуга перелёта. Если она задевает крышу, летим иначе: вверх, поверху, вниз
-  const arc = (f, q) => { const far = Math.hypot(f.p0.x - f.p1.x, f.p0.z - f.p1.z); return f.p0.y + (f.p1.y - f.p0.y) * q + Math.sin(q * Math.PI) * Math.min(260, far * 0.16) }
+  const arc = (f, q) => { const far = Math.hypot(f.p0.x - f.p1.x, f.p0.z - f.p1.z); return f.p0.y + (f.p1.y - f.p0.y) * q + (f.flat ? 0 : Math.sin(q * Math.PI) * Math.min(260, far * 0.16)) }
   const plan = (f) => { const far = Math.hypot(f.p0.x - f.p1.x, f.p0.z - f.p1.z), n = Math.ceil(far / 1.5); let roof = 0, bad = false; for (let i = 0; i <= n; i++) { const q = i / n || 0, o = hit(f.p0.x + (f.p1.x - f.p0.x) * q, f.p0.z + (f.p1.z - f.p0.z) * q, 0); if (!o) continue; roof = Math.max(roof, o.h); if (arc(f, q) < o.h + 1) bad = true } if (bad) { f.top = Math.max(roof + 4, f.p0.y, f.p1.y); f.sec = Math.max(f.sec, 1.4) } return f }
-  const fly = (p, t, sec, land) => { const d = cam.getWorldDirection(new T.Vector3()); flight = plan({ p0: cam.position.clone(), t0: cam.position.clone().addScaledVector(d, 60), p1: new T.Vector3(...p), t1: new T.Vector3(...t), k: calm ? 0.999 : 0, sec, land }); vel.set(0, 0, 0) }
+  const fly = (p, t, sec, land, flat) => { const d = cam.getWorldDirection(new T.Vector3()); flight = (flat ? (f) => f : plan)({ flat, p0: cam.position.clone(), t0: cam.position.clone().addScaledVector(d, 60), p1: new T.Vector3(...p), t1: new T.Vector3(...t), k: calm ? 0.999 : 0, sec, land }); vel.set(0, 0, 0) }
   const setM = (m) => { c.mode = m; cam.near = m === 'walk' ? 0.12 : 0.5; cam.updateProjectionMatrix(); vy = 0; on.mode(m) }
   // Точка прибытия внутри здания поднимается над его крышей
   const above = ([x, y, z]) => { for (let i = 0, o; i < 8 && (o = hit(x, z, y - 1.5)); i++) y = o.h + 5; return [x, y, z] }
@@ -51,11 +51,11 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
   }
   // Разгон и торможение по пятой части времени, между ними ровный ход
   const glide = (k) => (k < 0.2 ? (k * k) / 0.32 : k > 0.8 ? 1 - ((1 - k) * (1 - k)) / 0.32 : (k - 0.1) / 0.8), along = (P, s, out) => { const i = clamp(Math.floor(s), 0, P.length - 2); return out.lerpVectors(P[i], P[i + 1], clamp(s - i, 0, 1)) }
-  c.go = (p, t, sec = 2.4) => { p = above(p); c.stopTour(); if (c.mode === 'walk') setM('fly'); fly(p, t, sec, false) }
+  c.go = (p, t, sec = 2.4, flat = false) => { p = above(p); c.stopTour(); if (c.mode === 'walk') setM('fly'); fly(p, t, sec, false, flat) }
   const free = (x, z, y) => { x = clamp(x, box[0] + 2, box[2] - 2); z = clamp(z, box[1] + 2, box[3] - 2); if (ok(x, z, y)) return [x, z]; for (let q = 1; q < 90; q += 1.5) for (let a = 0; a < 16; a++) { const X = x + Math.cos(a / 2.546) * q, Z = z + Math.sin(a / 2.546) * q; if (ok(X, Z, y)) return [X, Z] } return [x, z] }
   // Приземлиться в точке и идти пешком, сохранив направление взгляда
   // y — с какой высоты смотреть на место: с карты сверху, иначе от камеры
-  c.land = (x, z, sec, y = cam.position.y) => { c.stopTour(); flight = null; const [X, Z] = free(x, z, y), sx = -Math.sin(c.yaw), sz = -Math.cos(c.yaw), far = Math.hypot(X - cam.position.x, Z - cam.position.z, cam.position.y); setM('walk'); const Y = level.floor(X, Z, y) + EYE; fly([X, Y, Z], [X + sx * 60, Y, Z + sz * 60], sec ?? clamp(0.35 + far / 260, 0.4, 2), true) }
+  c.land = (x, z, sec, y = cam.position.y, flat = false) => { c.stopTour(); flight = null; const [X, Z] = free(x, z, y), sx = -Math.sin(c.yaw), sz = -Math.cos(c.yaw), far = Math.hypot(X - cam.position.x, Z - cam.position.z, cam.position.y); setM('walk'); const Y = level.floor(X, Z, y) + EYE; fly([X, Y, Z], [X + sx * 60, Y, Z + sz * 60], sec ?? clamp(0.35 + far / 260, 0.4, 2), true, flat) }
   c.setMode = (m) => { if (m === c.mode && !flight) return; if (c.tour) c.stopTour(); if (flight) { flight = null; sync() } if (m === 'walk') c.land(cam.position.x, cam.position.z); else { setM('fly'); vel.y = 14 } }
   // Встать точно туда, куда ведёт ссылка: место, взгляд, пешком или в полёте
   c.put = ([x, y, z], yaw, pitch, mode) => { c.stopTour(); flight = null; vel.set(0, 0, 0); if (mode === 'walk') { [x, z] = free(x, z, y - EYE); y = level.floor(x, z, y) + EYE } else { x = clamp(x, box[0] + 2, box[2] - 2); z = clamp(z, box[1] + 2, box[3] - 2); [x, y, z] = above([x, clamp(y, -6, 2500), z]) } cam.position.set(x, y, z); c.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw)); c.pitch = clamp(pitch, -1.5, 1.5); aim(); setM(mode) }
@@ -99,9 +99,13 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
     p.x = clamp(p.x, box[0] - 500, box[2] + 500); p.z = clamp(p.z, box[1] - 500, box[3] + 500); // Пол и потолок ищем от высоты до шага: на скорости не проскочить сквозь улицу в тоннель
     const g = level.floor(p.x, p.z, Math.max(y0, p.y) - 1.3) + 1.3, top = level.roof(p.x, p.z, Math.min(y0, p.y) - 1.3); p.y = clamp(p.y, g, 2200); if (p.y > top - 0.4 && p.y - vel.y * dt < top) { p.y = Math.max(g, top - 0.4); vel.y = Math.min(0, vel.y) }
   }
-  // Куда показывает луч: первая крыша, стена или земля. null — в небо
-  c.point = (d) => { const p = cam.position; for (let s = 0.5; s < 4000; s += Math.max(0.4, s * 0.004)) { const x = p.x + d.x * s, y = p.y + d.y * s, z = p.z + d.z * s; if (x < box[0] || x > box[2] || z < box[1] || z > box[3] || y > 2300) return null; if (hit(x, z, y)) return { x, y, z, s, roof: true }; if (y <= level.floor(x, z, y + 1)) return { x, y, z, s } } return null }
-  // Двойное касание: пешком — дойти до точки, в полёте — подлететь и смотреть на неё
-  c.jump = (d) => { const q = c.point(d); if (!q || c.paused) return false; if (c.mode === 'walk') c.land(q.x, q.z, undefined, q.roof ? 1.5 : q.y + 1.5); else { const back = Math.min(q.s * 0.5, clamp(q.s * 0.12, 14, 60)); c.go([q.x - d.x * back, Math.max(q.y - d.y * back, q.y + 5), q.z - d.z * back], [q.x, q.y, q.z], clamp(0.8 + q.s / 500, 1, 3)) } return true }
+  // Куда показывает луч: первая крыша, стена или земля. null — в небо или в потолок. Пол и потолок ищем от высоты прошлого шага: иначе луч под мостом цеплялся бы за его полотно, а издалека проскакивал бы сквозь улицу в тоннель
+  c.point = (d) => { const p = cam.position; let was = p.y; for (let s = 0.5; s < 4000; s += Math.max(0.4, s * 0.004)) { const x = p.x + d.x * s, y = p.y + d.y * s, z = p.z + d.z * s; if (x < box[0] || x > box[2] || z < box[1] || z > box[3] || (d.y > 0 && (y > 2300 || y > level.roof(x, z, was)))) return null; if (hit(x, z, y)) return { x, y, z, s, roof: true }; const f = level.floor(x, z, was - 0.45); if (y <= f) return { x, y: f, z, s }; was = y } return null }
+  // Двойное касание: пешком — дойти до точки, в полёте — подлететь и смотреть на неё. Под мостом и в тоннеле летим по прямой, без дуги сквозь потолок
+  c.jump = (d) => {
+    const q = c.point(d), p = cam.position; if (!q || c.paused) return false; const lid = (x, z, y) => level.roof(x, z, y), flat = !q.roof && Math.min(lid(p.x, p.z, p.y - 0.5), lid(q.x, q.z, q.y + 0.5)) < 1e8
+    if (c.mode === 'walk') return c.land(q.x, q.z, undefined, q.roof ? 1.5 : q.y + 1.5, flat), true
+    const back = Math.min(q.s * 0.5, clamp(q.s * 0.12, 14, 60)), x = q.x - d.x * back, z = q.z - d.z * back; let y = Math.max(q.y - d.y * back, q.y + 5); if (flat) y = clamp(y, q.y + 1.3, Math.max(q.y + 1.3, lid(x, z, q.y + 0.5) - 0.6)); c.go([x, y, z], [q.x, q.y, q.z], clamp(0.8 + q.s / 500, 1, 3), flat); return true
+  }
   return Object.assign(c, { free, ok, busy: () => !!flight })
 }
