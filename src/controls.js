@@ -13,7 +13,7 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
   c.unlock = () => document.pointerLockElement && document.exitPointerLock()
   document.addEventListener('pointerlockchange', () => { c.locked = document.pointerLockElement === canvas; if (!c.locked) keys.clear(); on.lock(c.locked) })
   document.addEventListener('mousemove', (q) => { if (c.locked && Math.abs(q.movementX) < 400 && Math.abs(q.movementY) < 400) turn(q.movementX, q.movementY, SENS) })
-  canvas.addEventListener('pointerdown', (q) => { c.cancel(); if (q.pointerType === 'mouse' && q.button === 0) c.lock(); if (!drag) drag = { id: q.pointerId, x: q.clientX, y: q.clientY } })
+  c.press = (q) => { c.cancel(); if (c.finger?.mine(q)) return c.finger.grab(q); if (q.pointerType === 'mouse' && q.button === 0) c.lock(); if (!drag) drag = { id: q.pointerId, x: q.clientX, y: q.clientY } }; canvas.addEventListener('pointerdown', c.press)
   addEventListener('pointermove', (q) => { if (drag?.id !== q.pointerId || c.locked) return; turn(q.clientX - drag.x, q.clientY - drag.y, 0.0042); drag.x = q.clientX; drag.y = q.clientY })
   for (const k of ['pointerup', 'pointercancel']) addEventListener(k, (q) => { if (drag?.id === q.pointerId) drag = null })
   canvas.addEventListener('wheel', (q) => { q.preventDefault(); if (c.mode !== 'fly' || c.paused) return; c.speed = clamp(c.speed * (q.deltaY < 0 ? 1.2 : 1 / 1.2), 0.2, 6); on.speed(c.speed) }, { passive: false })
@@ -80,14 +80,14 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
       cam.rotation.set(f.pitch, f.yaw, 0, 'YXZ'); if (done) { flight = null; sync() } return
     }
     if (flight) { const f = flight; f.k = Math.min(1, f.k + dt / f.sec); const q = f.top ? ease(clamp((f.k - 0.28) / 0.44, 0, 1)) : ease(f.k); p.lerpVectors(f.p0, f.p1, q); p.y = !f.top ? arc(f, q) : f.k < 0.5 ? f.p0.y + (f.top - f.p0.y) * ease(Math.min(1, f.k / 0.28)) : f.top + (f.p1.y - f.top) * ease(clamp((f.k - 0.72) / 0.28, 0, 1)); tgt.lerpVectors(f.t0, f.t1, q); if (tgt.distanceToSquared(p) > 4) cam.lookAt(tgt); if (f.k >= 1) { flight = null; sync() } return }
-    aim(); const has = (...k) => (k.some((v) => keys.has(v)) ? 1 : 0), f = has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown') - pad.y, s = has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft') + pad.x, fast = has('ShiftLeft', 'ShiftRight') || Math.hypot(pad.x, pad.y) > 1.25, sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), len = Math.max(1, Math.hypot(f, s))
-    const lift = has('Space', 'KeyE') - has('KeyC', 'KeyQ'); held = fast && (f || s || (lift && c.mode === 'fly')) ? held + dt : 0; const gain = Math.exp(Math.min(held, 12) * 0.55)
+    aim(); const has = (...k) => (k.some((v) => keys.has(v)) ? 1 : 0), f = has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown') - pad.y, s = has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft') + pad.x, fast = has('ShiftLeft', 'ShiftRight') || pad.run, sy = Math.sin(c.yaw), cy = Math.cos(c.yaw), len = Math.max(1, Math.hypot(f, s))
+    const lift = has('Space', 'KeyE') - has('KeyC', 'KeyQ') + pad.lift; held = fast && (f || s || (lift && c.mode === 'fly')) ? held + dt : 0; const gain = Math.exp(Math.min(held, 12) * 0.55)
     if (c.mode === 'walk') {
       want.set((-sy * f + cy * s) / len, 0, (-cy * f - sy * s) / len).multiplyScalar(fast ? Math.min(RUN, 9 * Math.exp(held * 0.18)) : 4); vel.x += (want.x - vel.x) * (1 - Math.exp(-dt * 14)); vel.z += (want.z - vel.z) * (1 - Math.exp(-dt * 14))
       if (!ok(p.x, p.z, p.y - EYE)) { const [X, Z] = free(p.x, p.z, p.y - EYE); p.x = X; p.z = Z }
       // Мелкими шагами: на бегу не проскочить тонкую стену
       const n = Math.max(1, Math.ceil((Math.hypot(vel.x, vel.z) * dt) / 0.2)); for (let i = 0; i < n; i++) { const dx = (vel.x * dt) / n, dz = (vel.z * dt) / n; if (step(p.x, p.z, p.x + dx, p.z)) p.x += dx; else vel.x = 0; if (step(p.x, p.z, p.x, p.z + dz)) p.z += dz; else vel.z = 0 }
-      p.x = clamp(p.x, box[0], box[2]); p.z = clamp(p.z, box[1], box[3]); const g = level.floor(p.x, p.z, p.y - EYE) + EYE, on_ = p.y <= g + 0.02; if (keys.has('Space') && on_) vy = 4.6; vy -= 13 * dt; p.y += vy * dt
+      p.x = clamp(p.x, box[0], box[2]); p.z = clamp(p.z, box[1], box[3]); const g = level.floor(p.x, p.z, p.y - EYE) + EYE, on_ = p.y <= g + 0.02; if ((keys.has('Space') || pad.lift > 0) && on_) vy = 4.6; vy -= 13 * dt; p.y += vy * dt
       // Вверх по лестнице и съезду поднимаемся плавно, вниз не подпрыгиваем
       if (p.y < g) { p.y += (g - p.y) * Math.min(1, dt * 16); if (g - p.y < 0.01 || g - p.y > 0.8) p.y = g; vy = 0 } else if (on_ === false && vy <= 0 && p.y - g < 0.45) { p.y += (g - p.y) * Math.min(1, dt * 16); vy = 0 } const top = level.roof(p.x, p.z, p.y - EYE); if (p.y > top - 0.25) { p.y = Math.max(g, top - 0.25); vy = Math.min(vy, 0) } return
     }
@@ -99,5 +99,9 @@ export function controls({ cam, canvas, pad, wall, hit, level, box, tourPath, on
     p.x = clamp(p.x, box[0] - 500, box[2] + 500); p.z = clamp(p.z, box[1] - 500, box[3] + 500); // Пол и потолок ищем от высоты до шага: на скорости не проскочить сквозь улицу в тоннель
     const g = level.floor(p.x, p.z, Math.max(y0, p.y) - 1.3) + 1.3, top = level.roof(p.x, p.z, Math.min(y0, p.y) - 1.3); p.y = clamp(p.y, g, 2200); if (p.y > top - 0.4 && p.y - vel.y * dt < top) { p.y = Math.max(g, top - 0.4); vel.y = Math.min(0, vel.y) }
   }
+  // Куда показывает луч: первая крыша, стена или земля. null — в небо
+  c.point = (d) => { const p = cam.position; for (let s = 0.5; s < 4000; s += Math.max(0.4, s * 0.004)) { const x = p.x + d.x * s, y = p.y + d.y * s, z = p.z + d.z * s; if (x < box[0] || x > box[2] || z < box[1] || z > box[3] || y > 2300) return null; if (hit(x, z, y)) return { x, y, z, s, roof: true }; if (y <= level.floor(x, z, y + 1)) return { x, y, z, s } } return null }
+  // Двойное касание: пешком — дойти до точки, в полёте — подлететь и смотреть на неё
+  c.jump = (d) => { const q = c.point(d); if (!q || c.paused) return false; if (c.mode === 'walk') c.land(q.x, q.z, undefined, q.roof ? 1.5 : q.y + 1.5); else { const back = Math.min(q.s * 0.5, clamp(q.s * 0.12, 14, 60)); c.go([q.x - d.x * back, Math.max(q.y - d.y * back, q.y + 5), q.z - d.z * back], [q.x, q.y, q.z], clamp(0.8 + q.s / 500, 1, 3)) } return true }
   return Object.assign(c, { free, ok, busy: () => !!flight })
 }

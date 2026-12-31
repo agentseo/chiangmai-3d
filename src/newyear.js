@@ -105,7 +105,7 @@ void main(){int i=int(info.x+.5);vec4 a=A[i],b=B[i];float t=now-a.w,kind=b.y;vec
     quiet() { wanted = false; if (ac?.state === 'running') ac.suspend() },
     update(dt, cam, sound) {
       if (!api.on) return
-      wanted = sound; if (sound && awake && !document.hidden) { if (!ac) make(); if (ac.state === 'suspended') ac.resume() } else if (!sound && ac?.state === 'running') ac.suspend()
+      wanted = sound; if (sound && awake && !document.hidden) { if (!ac) make(); if (ac.state === 'suspended') ac.resume().catch(() => {}) } else if (!sound && ac?.state === 'running') ac.suspend()
       now.value += dt; px.value = innerHeight
       if (api.left > 0) { api.left -= dt; const c = Math.ceil(api.left); if (c !== api.said && c > 0 && c <= 10) { api.said = c; api.hooks.onTick?.(c) } if (api.left <= 0) api.hooks.onMidnight?.() } else {
         since += dt

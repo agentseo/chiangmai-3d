@@ -31,6 +31,7 @@ import { cityMap } from './map.js'
 import { walks } from './walks.js'
 import { newYear, NEWYEAR } from './newyear.js'
 import { kindName } from './kinds.js'
+import { touch } from './touch.js'
 import { t, cur, LANGS, nameOf, onLang, setLang, apply, PLACE, GATE } from './i18n.js'
 apply()
 const $ = (s) => document.querySelector(s), qs = new URLSearchParams(location.search), shooting = qs.has('shots')
@@ -198,11 +199,12 @@ async function start() {
 
   // ── Камера ──
   let need = 3, hour = startHour, crowdT = 0, crowd = Math.round(RUSH * crowdAt(startHour)), hintT = 0, toastT = 0
-  const pad = { x: 0, y: 0 }, cls = document.body.classList, press = (id, v) => $(id).setAttribute('aria-pressed', v)
+  const gait = () => { const w = document.body.dataset.mode === 'walk'; $('#gait span').textContent = t(w ? 'fly' : 'walk'); $('#up').setAttribute('aria-label', t(w ? 'jump' : 'up')) }; onLang(gait); gait()
+  const pad = { x: 0, y: 0, lift: 0, run: false, id: null }, cls = document.body.classList, press = (id, v) => $(id).setAttribute('aria-pressed', v)
   const toast = (t, ms = 1100) => { $('#toast').textContent = t; cls.add('toast'); clearTimeout(toastT); toastT = setTimeout(() => cls.remove('toast'), ms) }, hint = () => { cls.add('hint'); clearTimeout(hintT); hintT = setTimeout(() => cls.remove('hint'), 9000) }
   const TOUR = [[[1080, 60, 160], [657, 5, 59], 9], [[720, 8, 60], [560, 14, 60], 9], [[120, 46, 60], [-45, 24, 149], 10], [[-130, 60, 290], [-45, 20, 149], 9], [[80, 14, -160], [37, 4, -213], 8], [[820, 60, -930], [560, 0, -640], 10], [[-300, 210, -380], [-1500, 0, -900], 11], [[-1960, 70, -1330], [-2070, 6, -1520], 10], [[900, 520, 1100], [-600, 0, -300], 12]]
   const ctl = controls({ cam, canvas, pad, wall, hit, level, box: city.box, tourPath: TOUR, on: {
-    mode: (m) => { document.body.dataset.mode = m; press('#walk', m === 'walk'); hint() }, lock: (v) => { cls.toggle('locked', v); if (v) { cls.remove('nolock'); cls.add('once'); hint(); $('#found').hidden = true } }, nolock: () => { cls.add('nolock'); toast(t('drag')) }, tour: (v) => press('#tour', v), speed: (v) => toast(t('speed') + ' ×' + v.toFixed(1)) } })
+    mode: (m) => { document.body.dataset.mode = m; press('#walk', m === 'walk'); gait(); hint() }, lock: (v) => { cls.toggle('locked', v); if (v) { cls.remove('nolock'); cls.add('once'); hint(); $('#found').hidden = true } }, nolock: () => { cls.add('nolock'); toast(t('drag')) }, tour: (v) => press('#tour', v), speed: (v) => toast(t('speed') + ' ×' + v.toFixed(1)) } })
   const go = ctl.go, stopTour = ctl.stopTour
   // ── Находки ──
   const ny = newYear(scene, { wall, street: (x, z, m) => onRoad(x, z, m, true), calm: matchMedia('(prefers-reduced-motion: reduce)').matches })
@@ -295,7 +297,7 @@ async function start() {
   const guide = walks({ scene, ctl, level, all, card, hideCard, openMap, map: () => plan, toast, sheet, stopOther: () => { stopTour(); found.hidden = true } })
   let wasLocked = false
   // free: после карты мышь остаётся свободной, чтобы нажимать кнопки экскурсии
-  function openMap(v, free = false) { if (v === plan.open) return; if (v) { wasLocked = ctl.locked; ctl.paused = true; ctl.stopTour(); ctl.unlock(); pad.x = pad.y = 0; pad.id = null } plan.show(v); cls.toggle('mapped', v); if (!v) { guide.closed(); if (free) wasLocked = false; ctl.paused = false; canvas.focus({ preventScroll: true }); need = 2; if (wasLocked) ctl.lock() } }
+  function openMap(v, free = false) { if (v === plan.open) return; if (v) { wasLocked = ctl.locked; ctl.paused = true; ctl.stopTour(); ctl.unlock(); ctl.finger.drop() } plan.show(v); cls.toggle('mapped', v); if (!v) { guide.closed(); if (free) wasLocked = false; ctl.paused = false; canvas.focus({ preventScroll: true }); need = 2; if (wasLocked) ctl.lock() } }
   for (const e of document.querySelectorAll('#top,#dock,#card,#marks')) { e.addEventListener('click', (v) => { if (v.detail && v.target.closest('button') && !$('#src').open && !$('#log').open && !plan.open) canvas.focus({ preventScroll: true }) }); e.addEventListener('pointerup', (v) => v.target.type === 'range' && setTimeout(() => canvas.focus({ preventScroll: true }))) }
   $('#mini').onclick = () => openMap(true); $('#map button').onclick = () => openMap(false)
   addEventListener('keydown', (e) => { if ($('#src').open || $('#log').open || $('#board').open || e.ctrlKey || e.altKey || e.metaKey) return; const typed = document.activeElement?.tagName === 'INPUT' && document.activeElement.type === 'search'; const f = document.activeElement, game = plan.open || ctl.locked || !f || f === document.body || f === canvas; if (e.code === 'Tab' && !e.shiftKey && game && !guide.choosing) { e.preventDefault(); if (!e.repeat) openMap(!plan.open); return } if (typed) return; if (e.code === 'KeyM' && !e.repeat) openMap(!plan.open); else if (e.code === 'Escape' && plan.open) { wasLocked = false; openMap(false) } else if (/^(Digit[123]|KeyN)$/.test(e.code) && !plan.open) { const [h, n] = { 1: [11, 'day'], 2: [17.35, 'sunset'], 3: [20, 'evening'], N: [1, 'night'] }[e.code.at(-1)]; pickHour(h); toast(t(n)) } else if (e.code === 'Digit4' && !plan.open && !e.repeat) { const n = WEATHER[(WEATHER.indexOf(sky_.name) + 1) % WEATHER.length]; setWeather(n); toast(t(n)) } })
@@ -360,7 +362,10 @@ async function start() {
     r.setRenderTarget(post.raw); r.clear(); r.render(scene, cam); post.finish()
     if (need > 0) need--
   }
-  const pe = $('#pad'); pe.addEventListener('pointerdown', (e) => { ctl.cancel(); pad.id = e.pointerId; pe.setPointerCapture(e.pointerId); e.preventDefault() }); pe.addEventListener('pointermove', (e) => { if (pad.id !== e.pointerId || !pe.hasPointerCapture(e.pointerId)) return; const b = pe.getBoundingClientRect(); pad.x = Math.max(-1, Math.min(1, (e.clientX - b.left - b.width / 2) / 40)); pad.y = Math.max(-1, Math.min(1, (e.clientY - b.top - b.height / 2) / 40)) }); for (const k of ['pointerup', 'pointercancel']) pe.addEventListener(k, (e) => { if (e.pointerId === pad.id) pad.x = pad.y = 0 })
+  const ray = new T.Raycaster(), ndc = new T.Vector2()
+  ctl.finger = touch({ canvas, pad, el: $('#pad'), knob: $('#pad i'), up: $('#up'), down: $('#down'), start: () => { ctl.cancel(); cls.add('once') }, aim: (x, y) => { ray.setFromCamera(ndc.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), cam); ctl.jump(ray.ray.direction) } }); $('#gait').onclick = () => $('#walk').click()
+  // Подписи мест не мешают вести пальцем: сдвинул — это взгляд или ход, коснулся — открыл место
+  { let m0 = null, slid = false; const mk = $('#marks'); mk.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; m0 = [e.pointerId, e.clientX, e.clientY]; slid = false; ctl.press(e) }); addEventListener('pointermove', (e) => { if (m0?.[0] === e.pointerId && Math.hypot(e.clientX - m0[1], e.clientY - m0[2]) > 10) slid = true }); mk.addEventListener('click', (e) => { if (slid && e.detail) { e.stopPropagation(); e.preventDefault() } slid = false }, true) }
   ctl.look([1010, 105, 330], [430, 0, -40]); setHour(hour); if (qs.get('newyear') === '1') setParty(true, !!(qs.get('at') || guide.fromLink(qs))); if (WEATHER.includes(qs.get('weather'))) setWeather(qs.get('weather'), true)
   openLink()
   // Выставляем начальную видимость и порционно компилируем только шейдеры первого кадра; остальное и VBO — фоном после body.ready
