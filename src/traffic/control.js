@@ -1,6 +1,6 @@
 // Управление одним светофором: ступени, жёлтый, пауза, режимы. Без графики и без модели, работает в Node и в потоке. Правила — docs/signal-control.md
 import { lightOf, leftOf, YELLOW } from '../junctions.js'
-export const LEAST = 7, MOST = 90, REST = 60, OPEN = 99, FLASH = 3
+export const LEAST = 7, MOST = 90, REST = 60, OPEN = 1e4, FLASH = 3
 const EPS = 1e-4
 // Программа по ступеням: какие фазы горят вместе, с какой секунды цикла и сколько. solo: 1 — одиночная первая сторона встречной пары, 2 — вторая
 export function stagesOf(phases) {
@@ -16,14 +16,14 @@ export function stagesOf(phases) {
 export const clampSec = (v, d) => (Number.isFinite(v) ? Math.max(LEAST, Math.min(MOST, Math.round(v))) : d)
 // phases — фазы перекрёстка по порядку, now — часы движения. need[i] — сколько машин у линии фазы i, right[i] — из них направо
 export function control(phases, now) {
-  const { stages: S, pause, cycle } = stagesOf(phases), n = phases.length, N = S.length, on = new Uint8Array(n), age = new Float64Array(n), yel = new Float64Array(n), joined = new Uint8Array(n), light = new Uint8Array(n), left = new Float64Array(n)
+  const { stages: S, pause, cycle } = stagesOf(phases), n = phases.length, N = S.length, on = new Uint8Array(n), age = new Float64Array(n), yel = new Float64Array(n), red = new Float64Array(n), joined = new Uint8Array(n), light = new Uint8Array(n), left = new Float64Array(n)
   // state: run — идёт ступень cur, gap — жёлтый и пауза, flash — мигающий, sync — фазы по одной возвращаются к часам
   let state = 'run', cur = 0, nxt = 0, held = 0, gap = 0, mode = 'manual', hold = -1, sec = S.map((s) => s.len), done = false
   const has = (k, i) => S[k].on.includes(i), greens = () => { const l = []; for (let i = 0; i < n; i++) if (on[i]) l.push(i); return l }
   const upcoming = (t) => { const q = (((t + phases[0].shift) % cycle) + cycle) % cycle, k = S.findIndex((s) => s.at > q - EPS); return k < 0 ? 0 : k }
   // Подхватить то, что горит сейчас
   const grab = (t) => { const g = greens(), k = g.length ? S.findIndex((s) => s.on.length === g.length && g.every((i) => s.on.includes(i))) : -1; if (k >= 0) { state = 'run'; cur = k; held = Math.min(...g.map((i) => age[i])) } else { state = 'gap'; nxt = upcoming(t); cur = (nxt + N - 1) % N } return k }
-  for (let i = 0; i < n; i++) { const g = lightOf(phases[i], now), l = leftOf(phases[i], now); if (g === 2) (on[i] = 1), (age[i] = phases[i].len - l); else if (g === 1) yel[i] = l }
+  for (let i = 0; i < n; i++) { const g = lightOf(phases[i], now), l = leftOf(phases[i], now); if (g === 2) (on[i] = 1), (age[i] = phases[i].len - l); else if (g === 1) yel[i] = l; else red[i] = (((now + phases[i].shift - phases[i].at - phases[i].len - YELLOW) % cycle) + cycle) % cycle }
   { const q = (((now + phases[0].shift) % cycle) + cycle) % cycle, k = grab(now); if (k >= 0) held = q - S[k].at; else gap = (S[nxt].at - q + cycle) % cycle || EPS }
   const old = (l) => l.every((i) => age[i] >= LEAST - EPS), dim = (i, x = 0) => { on[i] = 0; age[i] = 0; yel[i] = YELLOW - x }
   // Все гаснут через жёлтый и паузу: на мигающий, к часам
@@ -32,7 +32,9 @@ export function control(phases, now) {
   const enter = (k, x = 0) => { cur = k; held = x; state = 'run'; for (const i of S[k].on) if (!on[i]) (on[i] = 1), (age[i] = x) }
   const goes = (a, b) => S[a].on.some((i) => !has(b, i)), comes = (a, b) => S[b].on.some((i) => !has(a, i))
   // Сменить ступень; рано — ничего не делает
-  const change = (k, x = 0) => { if (k === cur) return; const out = greens().filter((i) => !has(k, i)); if (!old(out)) return; for (const i of out) dim(i, x); if (out.length && comes(cur, k)) (state = 'gap'), (gap = YELLOW + pause - x), (nxt = k); else enter(k, x) }
+  const change = (k, x = 0) => { if (k === cur) return; const out = greens().filter((i) => !has(k, i)); if (!old(out)) return
+    // Фаза только что погасла: жёлтый и красный она отстоит целиком, даже если её просят обратно
+    if (S[k].on.some((i) => !on[i] && (yel[i] > 0 || red[i] < pause - EPS)) && !(out.length && comes(cur, k))) return; for (const i of out) dim(i, x); if (out.length && comes(cur, k)) (state = 'gap'), (gap = YELLOW + pause - x), (nxt = k); else enter(k, x) }
   const wants = (k, need, right) => (S[k].solo ? right[S[k].on[0]] > 0 : S[k].on.some((i) => need[i] > 0))
   const actuated = (need, right) => {
     const s = S[cur]; if (!old(s.on)) return; const wait = need.some((v, i) => v > 0 && !on[i]), busy = wants(cur, need, right); if (busy && held < (s.solo ? s.len : wait ? s.len * 1.5 : REST) - EPS) return
@@ -64,7 +66,7 @@ export function control(phases, now) {
       if (state === 'sync' && mode !== 'clock' && grab(t) < 0) gap = Math.max(0, ...yel) + pause + EPS; tell(t)
     },
     step(dt, t, need = [], right = []) {
-      for (let i = 0; i < n; i++) { if (on[i]) age[i] += dt; if (yel[i] > 0 && (yel[i] -= dt) < EPS) yel[i] = 0 }
+      for (let i = 0; i < n; i++) { if (on[i]) age[i] += dt; if (yel[i] > 0 && (yel[i] -= dt) < EPS) yel[i] = 0; red[i] = on[i] || yel[i] > 0 || state === 'flash' ? 0 : red[i] + dt }
       if (state === 'gap') {
         if ((gap -= dt) < EPS) { const x = Math.max(0, -gap); gap = 0; if (mode === 'clock') (state = 'sync'), joined.fill(0); else if (mode === 'flash') state = 'flash'; else enter(hold >= 0 ? hold : nxt, x) }
       } else if (state === 'run') held += dt

@@ -1,6 +1,6 @@
 // Светофоры в модели: какие перекрёстки ведёт control.js, сколько машин на подъездах и что изменилось после вмешательства
 import { control, stagesOf } from './control.js'
-const FAR = 150, NEAR = 50
+const FAR = 150, NEAR = 50, SOON = 15 // раньше 15 с числа «сейчас» — это жёлтый и пауза, а не режим
 export function signals(net, S, R) {
   const { nE, len, halt, sig, from, succ, succOff, feedOff, feed, bend, phases, k, rowOff, L, gaps } = net, G = []; phases.forEach((p, id) => { if (p.group >= 0) (G[p.group] ||= { ids: [] }).ids[p.i] = id })
   // Подъезд — улица назад от линии до предыдущего светофора: отрезок, сколько от его конца до линии и какими поворотами сюда попадают
@@ -21,7 +21,7 @@ export function signals(net, S, R) {
   for (const g of G) { g.P = g.ids.map((id) => phases[id]); g.gates = []; for (let e = 0; e < nE; e++) if (g.ids.includes(sig[e])) g.gates.push(e); g.q = new Float32Array(LEN); g.c = new Float64Array(LEN); g.n = 0; g.mark = -1; g.before = null; g.single = null }
   const passed = (g) => g.gates.reduce((s, e) => s + S.gate[e], 0)
   // Средняя очередь; простой на машину — и проехавших, и тех, кто ещё стоит; машин в минуту. Окно [a, b) секунд
-  const sum = (g, a, b) => { let q = 0; for (let i = a; i < b; i++) q += g.q[i % LEN]; const went = g.c[(b - 1) % LEN] - g.c[a % LEN], all = went + g.q[(b - 1) % LEN]; return { queue: q / (b - a), wait: all ? q / all : null, flow: (went * 60) / Math.max(1, b - 1 - a), sec: b - a } }
+  const sum = (g, a, b) => { let q = 0; for (let i = a; i < b; i++) q += g.q[i % LEN]; const c0 = a > 0 ? a - 1 : 0, went = g.c[(b - 1) % LEN] - g.c[c0 % LEN], all = went + g.q[(b - 1) % LEN]; return { queue: q / (b - a), wait: all ? q / all : null, flow: (went * 60) / Math.max(1, b - 1 - c0), sec: b - a } }
   const window = (g) => { const c = Math.ceil(g.P[0].cycle); return g.n > 2 * c ? 2 * c : g.n > c ? c : 0 }
   const reset = (g) => { g.n = 0; g.mark = -1; g.before = null; g.lost = null }
   const me = {
@@ -29,8 +29,8 @@ export function signals(net, S, R) {
     // Час сменили: сравнивать с прежним потоком нечестно
     clear() { sec = 0; for (const [i, g] of G.entries()) { const was = !!g.before || g.mark >= 0; reset(g); if (run.has(i)) (g.mark = 0), (g.lost = 'hour'); else if (was) g.lost = 'hour' } },
     set(i, q) {
-      const g = G[i]; if (!g || (q.mode === 'flash' && !me.single(i))) return false; let c = run.get(i); if (!c) { if (q.mode === 'clock') return true; c = control(g.P, S.st.t); run.set(i, c); if (g.mark < 0) { const w = window(g); g.before = w ? sum(g, g.n - w, g.n) : null; g.lost = g.before ? null : q.link ? 'link' : 'soon'; g.mark = g.n } } else if (q.mode !== c.mode) g.mark = g.n
-      c.set(q, S.st.t); return true
+      const g = G[i]; if (!g || (q.mode === 'flash' && !me.single(i))) return false; let c = run.get(i); if (!c) { if (q.mode === 'clock') return true; c = control(g.P, S.st.t); run.set(i, c); if (g.mark < 0) { const w = window(g); g.before = w ? sum(g, g.n - w, g.n) : null; g.lost = g.before ? null : q.link ? 'link' : 'soon'; g.mark = g.n } } const was = [c.mode, c.hold, ...c.sec].join(); c.set(q, S.st.t)
+      if ([c.mode, c.hold, ...c.sec].join() !== was) g.mark = g.n; return true
     },
     // Из одного узла: только там можно без светофора
     single(i) { const g = G[i]; return (g.single ??= new Set(g.gates.map((e) => net.b[e])).size === 1) },
@@ -44,7 +44,7 @@ export function signals(net, S, R) {
     lamps: () => [...run].map(([i, c]) => [i, Array.from(c.light), Array.from(c.left)]),
     report() {
       const g = G[watched]; if (!g) return null; const c = run.get(watched), plan = c || stagesOf(g.P), t = S.st.t, w = g.before?.sec || 2 * Math.ceil(g.P[0].cycle), have = g.mark < 0 ? 0 : Math.min(w, g.n - g.mark)
-      return { g: watched, mode: c ? c.mode : 'clock', back: c?.mode === 'clock', hold: c ? c.hold : -1, stage: c ? c.stage : -1, sec: c ? c.sec : plan.stages.map((s) => s.len), stages: plan.stages.map((s) => s.on), single: me.single(watched), queue: g.ids.map((id) => scan(id)[0]), light: g.ids.map((id) => S.light[id]), left: c ? Array.from(c.left) : g.ids.map((id) => S.lasts(id, t)), before: g.before || (c || window(g) === 0 ? null : sum(g, g.n - window(g), g.n)), after: have > 1 ? sum(g, g.n - have, g.n) : null, ready: have >= w, share: have / w, lost: g.lost || null }
+      return { g: watched, mode: c ? c.mode : 'clock', back: c?.mode === 'clock', hold: c ? c.hold : -1, stage: c ? c.stage : -1, sec: c ? c.sec : plan.stages.map((s) => s.len), stages: plan.stages.map((s) => s.on), single: me.single(watched), queue: g.ids.map((id) => scan(id)[0]), light: g.ids.map((id) => S.light[id]), left: c ? Array.from(c.left) : g.ids.map((id) => S.lasts(id, t)), before: g.before || (c || window(g) === 0 ? null : sum(g, g.n - window(g), g.n)), after: have >= SOON ? sum(g, g.n - have, g.n) : null, ready: have >= w, share: have / w, lost: g.lost || null }
     }
   }
   return me

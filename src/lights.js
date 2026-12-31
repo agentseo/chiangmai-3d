@@ -32,7 +32,7 @@ export function lights({ cam, canvas, ctl, cars, city, stop, hit, go, toast, onO
   // ── Слова ──
   const nameOf = (g) => list[g].names.map(street).join(' × ') || t('lt_cross')
   const from = (p) => t('lt_from').split('|')[p.dir], arm = (p) => (p.name ? street(p.name) + ', ' : '') + from(p), stage = (s) => s.on.map((i) => i + 1).join(' + ')
-  const num = (v, k = 0) => (v == null ? '—' : v.toLocaleString(cur(), { minimumFractionDigits: k, maximumFractionDigits: k })), left = (v) => (v >= OPEN || !(v >= 0) ? '—' : Math.ceil(v) + ' ' + t('lt_s'))
+  const num = (v, k = 0) => (v == null ? '—' : v.toLocaleString(cur(), { minimumFractionDigits: k, maximumFractionDigits: k })), left = (v) => (v >= OPEN || !(v >= 0) ? '—' : Math.max(1, Math.ceil(v - 1e-3)) + ' ' + t('lt_s'))
   // ── Команды ──
   const send = () => { const c = own.get(on); if (!c) return; cars.signal(on, c.mode === 'manual' ? { mode: 'manual', sec: c.sec, hold: c.hold } : { mode: c.mode }) }
   const set = (m) => {
@@ -93,9 +93,9 @@ export function lights({ cam, canvas, ctl, cars, city, stop, hit, go, toast, onO
   // ── Ссылка ──
   const link = (s) => { if (on === null) return; const q = list[on], c = own.get(on); s.set('sig', q.x.toFixed(0) + ',' + q.z.toFixed(0)); if (!c) return; s.set('sm', c.mode); if (c.mode === 'manual') { s.set('st', c.sec.join(',')); if (c.hold >= 0) s.set('sh', c.hold + 1) } }
   const fromLink = (qs) => {
-    const p = (qs.get('sig') || '').split(',').map(Number); if (p.length !== 2 || !p.every(Number.isFinite)) return null; const near = list.map((q) => [Math.hypot(q.x - p[0], q.z - p[1]), q.g]).sort((u, v) => u[0] - v[0])[0]; if (!near || near[0] > 15) return null
+    const p = (qs.get('sig') || '').split(',').map((v) => (v.trim() === '' ? NaN : Number(v))); if (p.length !== 2 || !p.every(Number.isFinite)) return null; const near = list.map((q) => [Math.hypot(q.x - p[0], q.z - p[1]), q.g]).sort((u, v) => u[0] - v[0])[0]; if (!near || near[0] > 15) return null
     const g = near[1], m = qs.get('sm'), S = plan(g).stages, raw = (qs.get('st') || '').split(',').map((v) => (v.trim() === '' ? NaN : Number(v))), h = Number(qs.get('sh')) - 1
-    return { g, mode: ['manual', 'queue', 'flash'].includes(m) && (m !== 'flash' || list[g].single) ? m : null, sec: S.map((s, i) => clampSec(raw.length === S.length ? raw[i] : NaN, Math.round(s.len))), hold: Number.isInteger(h) && h >= 0 && h < S.length ? h : -1 }
+    return { g, mode: ['manual', 'queue', 'flash'].includes(m) && (m !== 'flash' || list[g].single) ? m : null, sec: S.map((s, i) => clampSec(raw[i], Math.round(s.len))), hold: Number.isInteger(h) && h >= 0 && h < S.length ? h : -1 }
   }
   const begin = (q) => { if (q.mode) { own.set(q.g, { mode: q.mode, sec: q.sec, hold: q.mode === 'manual' ? q.hold : -1 }); cars.signal(q.g, { mode: q.mode, sec: q.sec, hold: q.mode === 'manual' ? q.hold : -1, link: true }) } open(q.g) }
   return { list, own, open, close, key, tap, pick, view, update, link, fromLink, begin, spots: () => list.map((q) => [q.x, q.z, q.g, own.has(q.g)]), get on() { return on } }

@@ -136,7 +136,7 @@ export function traffic(scene, city, info, count = 3200, want = count) {
         for (let i = 0; i < heads.length; i++) {
           const h = heads[i], [g0, sec] = lamp(h.sig, clock), g = g0 === 3 ? 1 : g0, c = g0 === 3 && now % 1 > 0.5 ? OFF : LAMP[g], o3 = i * 3
           ma[i * 16 + 13] = 4.48 - g * 0.38; ca[o3] = c[0]; ca[o3 + 1] = c[1]; ca[o3 + 2] = c[2]
-          if (g !== 1 && Math.hypot(h.x - ex, h.z - ez) < 180) { writeMat4(dm.instanceMatrix.array, shown * 16, h.x + Math.sin(h.yaw) * -0.12, 5.02, h.z + Math.cos(h.yaw) * -0.12, h.yaw, 1); num.array[shown] = sec > 98.5 ? -1 : Math.ceil(sec - 1e-3); dm.instanceColor.array.set(c, shown * 3); shown++ }
+          if (g !== 1 && Math.hypot(h.x - ex, h.z - ez) < 180) { writeMat4(dm.instanceMatrix.array, shown * 16, h.x + Math.sin(h.yaw) * -0.12, 5.02, h.z + Math.cos(h.yaw) * -0.12, h.yaw, 1); num.array[shown] = sec > 98.5 ? -1 : Math.max(1, Math.ceil(sec - 1e-3)); dm.instanceColor.array.set(c, shown * 3); shown++ }
         }
         dm.count = shown; dm.instanceMatrix.needsUpdate = dm.instanceColor.needsUpdate = num.needsUpdate = true
         hm.instanceColor.needsUpdate = hm.instanceMatrix.needsUpdate = true

@@ -44,7 +44,7 @@ const ON = [...Array(9)].map((_, kind) => ({ kind })), wrap = (a) => a - Math.ro
 export function local(city, all, want, start) {
   const { S, net, H, C } = build(city, all.length, want, start), E = net.edges.map((e) => ({ k: e.k, kind: e.kind, hw: e.hw, len: e.len, in: e.in, out: e.out, halt: e.halt, sig: e.light, inX: e.d0[0], inZ: e.d0[1], outX: e.d1[0], outZ: e.d1[1] }))
   const read = () => { for (let i = 0; i < all.length; i++) { const c = all[i], e = S.edge[i]; c.E = e < 0 ? null : E[e]; c.s = S.s[i]; c.v = S.v[i]; c.x = S.X[i]; c.y = e < 0 ? -999 : S.Y[i]; c.z = S.Z[i]; c.yaw = S.yaw[i]; c.tilt = S.tilt[i] } }
-  let roads = null; read(); return { S, net, edges: E, ready: true, crowd: (n, now) => { S.crowd(n, now); if (now) C.clear() }, limit: () => Infinity, lamps: C.lamps, signal: C.set, watch: C.watch, report: C.report, streets: () => (roads ||= { lines: H.lines(), levels: null }, (roads.levels = H.levels()), roads), frame(dt, t, eye) { S.st.eye = [eye.x, eye.z]; S.step(dt, t); H.note(); read() } }
+  let roads = null; read(); return { S, net, edges: E, ready: true, crowd: (n, now) => { S.crowd(n, now); if (now || n !== want) C.clear(); want = n }, limit: () => Infinity, lamps: C.lamps, signal: C.set, watch: C.watch, report: C.report, streets: () => (roads ||= { lines: H.lines(), levels: null }, (roads.levels = H.levels()), roads), frame(dt, t, eye) { S.st.eye = [eye.x, eye.z]; S.step(dt, t); H.note(); read() } }
 }
 // Ускоренные часы: не назад и не дальше последнего снимка
 export const tick = (was, want, limit) => Math.max(was, Math.min(want, limit))
