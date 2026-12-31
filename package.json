@@ -8,7 +8,7 @@
     "names": "node tools/names.mjs",
     "data": "node tools/pack.mjs && node tools/kinds.mjs",
     "roads": "node tools/roadcheck.mjs && node tools/clash.mjs && node tools/tanks.mjs && node tools/drive.mjs 30 3 6000 && node tools/land.mjs && node tools/flights.mjs && node tools/cross.mjs",
-    "build": "rm -f web/chunk-*.js web/scan-loader-*.js web/scan.js && esbuild src/worker-geo.js --bundle --minify --format=esm --outfile=web/worker.js && esbuild src/main.js --bundle --minify --splitting --format=esm --outdir=web --entry-names=app --chunk-names=chunk-[hash]",
+    "build": "rm -f web/chunk-*.js web/scan-loader-*.js web/scan.js && esbuild src/worker-geo.js --bundle --minify --format=esm --outfile=web/worker.js && esbuild src/traffic/worker.js --bundle --minify --format=esm --outfile=web/traffic.js && esbuild src/main.js --bundle --minify --splitting --format=esm --outdir=web --entry-names=app --chunk-names=chunk-[hash]",
     "serve": "node tools/serve.mjs",
     "shots": "node tools/shots.mjs",
     "check": "node tools/ui.mjs"

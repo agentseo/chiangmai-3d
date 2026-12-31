@@ -20,7 +20,7 @@ for (let m = 1; m <= MIN; m++) { for (let i = 0; i < 60 / DT; i++) { S.step(); w
 { const b = new Int32Array(net.nC); for (let i = 0; i < N; i++) for (const c of [S.hold[i], S.past[i]]) if (c >= 0) b[c]++; ok('брони перекрёстков сходятся с машинами', b.every((v, c) => v === S.busy[c])) }
 ok(`на красный линию не пересекают: ${reds.length}`, !reds.length); if (reds.length) console.log('  ', reds.slice(0, 6).map(([i, e, v, l, t]) => `улица ${e} длиной ${l.toFixed(0)}, ${v.toFixed(1)} м/с, ${t.toFixed(0)} с`).join('; ')); ok(`порядок в ряду не нарушается: ${order}`, !order)
 const T = []; for (let i = 0; i < STEPS; i++) { const t = performance.now(); S.step(); T.push(performance.now() - t) } const end = look('замер'); T.sort((x, y) => x - y); const avg = T.reduce((s, v) => s + v, 0) / STEPS, p95 = T[(STEPS * 0.95) | 0]
-const out = new Float32Array(N * 4), [, pl] = ms(() => { for (let i = 0; i < 100; i++) S.place(out) }); console.log(`   положения для рисования ${(pl / 100).toFixed(2)} мс, деревьев обновлено ${R.trees - zs.length}`)
+const out = new Float32Array(N * 6), [, pl] = ms(() => { for (let i = 0; i < 100; i++) S.place(out) }); console.log(`   положения для рисования ${(pl / 100).toFixed(2)} мс, деревьев обновлено ${R.trees - zs.length}`)
 ok('с любой рабочей улицы есть путь в любую зону', !bad); ok(`машины действительно в городе: ${end.act} из ${N}`, end.act > N * 0.9); ok(`есть очереди у светофоров: ${end.line}`, end.line > N * 0.02); ok(`никто не едет сквозь другого в своём ряду: ${end.over}`, end.over < N * 0.002)
 ok(`шаг в среднем ${avg.toFixed(2)} мс (предел 8)`, avg <= 8); ok(`в 95 % случаев до ${p95.toFixed(2)} мс (предел 18)`, p95 <= 18)
 if (process.env.WHY) { // чего ждут первые в очереди из стоящих дольше трёх минут

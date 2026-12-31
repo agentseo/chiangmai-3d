@@ -26,7 +26,7 @@ export function routes(net, zs) {
     while (budget-- > 0) {
       if (!n) { next[z].set(draft); trees++; start((z + 1) % zs.length); return }
       const w = key[0], e = pop(); if (w > cost[e]) continue
-      for (let i = predOff[e]; i < predOff[e + 1]; i++) { const c = pred[i], p = from[c], q = w + time[p] + (turn[c] > 0 ? 6 : turn[c] < 0 ? 2 : 0); if (q < cost[p]) { cost[p] = q; draft[p] = c - succOff[p]; push(p, q) } }
+      for (let i = predOff[e]; i < predOff[e + 1]; i++) { const c = pred[i], p = from[c], q = w + time[p] + (turn[c] > 0 ? 6 : turn[c] < 0 ? 2 : 0) + net.pay[c]; if (q < cost[p]) { cost[p] = q; draft[p] = c - succOff[p]; push(p, q) } }
     }
   }
   return { next, time, work, get trees() { return trees }, all() { const t = trees + zs.length; while (trees < t) work(1e9) } }

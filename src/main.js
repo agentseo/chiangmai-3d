@@ -18,6 +18,7 @@ import { board } from './board.js'
 import { mirror } from './mirror.js'
 import { contacts } from './contact.js'
 import { traffic, street, people, signs, lanterns } from './life.js'
+import { crowdAt } from './traffic/engine.js'
 import { pipeline } from './post.js'
 import { legends } from './legends.js'
 import { TALES } from './tales.js'
@@ -36,6 +37,7 @@ const $ = (s) => document.querySelector(s), qs = new URLSearchParams(location.se
 const say = (m) => { console.log(m); if (shooting) return fetch('/shot/log', { method: 'POST', body: String(m) }) }
 addEventListener('error', (e) => say('ОШИБКА ' + e.message + ' ' + e.filename + ':' + e.lineno)); addEventListener('unhandledrejection', (e) => say('ОШИБКА ' + (e.reason?.stack || e.reason)))
 if (shooting) for (const k of ['error', 'warn']) { const old = console[k]; let n = 0; console[k] = (...a) => { old(...a); if (n++ < 6) say(k + ': ' + a.join(' ').replace(/[\s\S]*?(ERROR:)/, '$1').slice(0, 900)) } }
+const RUSH = 6000, startHour = ((h) => (h >= 0 && h < 24 ? h : 17.35))(parseFloat(qs.get('hour'))) // машин в час пик: больше — сеть встаёт (docs/traffic-plan.md)
 const bar = (k, t) => { $('#bar i').style.width = Math.round(k * 100) + '%'; if (t) $('#what').textContent = t }
 const at = (lon, lat) => [(lon - 98.987) * 111320 * Math.cos((18.7883 * Math.PI) / 180), -(lat - 18.7883) * 110650]
 const SPOTS = [
@@ -166,7 +168,7 @@ async function start() {
   await yieldFrame()
 
   bar(0.86, t('l6'))
-  const cars = traffic(scene, city, info)
+  const cars = traffic(scene, city, info, RUSH, Math.round(RUSH * crowdAt(startHour)))
   await yieldFrame()
   const folk = people(scene, city, blocked, level)
   let doors; const sg = signs(scene, city.signs, r, (boards) => { doors = placeDoors(boards, hit, (x, z) => onRoad(x, z, 0, true)) }); detail.boards(sg.all)
@@ -195,7 +197,7 @@ async function start() {
   console.log({ ...green, ...st.count, ...lots.count, вывески: sg.count, столбы: tall.count })
 
   // ── Камера ──
-  let need = 3, hour = ((h) => (h >= 0 && h < 24 ? h : 17.35))(parseFloat(qs.get('hour'))), hintT = 0, toastT = 0
+  let need = 3, hour = startHour, crowdT = 0, crowd = Math.round(RUSH * crowdAt(startHour)), hintT = 0, toastT = 0
   const pad = { x: 0, y: 0 }, cls = document.body.classList, press = (id, v) => $(id).setAttribute('aria-pressed', v)
   const toast = (t, ms = 1100) => { $('#toast').textContent = t; cls.add('toast'); clearTimeout(toastT); toastT = setTimeout(() => cls.remove('toast'), ms) }, hint = () => { cls.add('hint'); clearTimeout(hintT); hintT = setTimeout(() => cls.remove('hint'), 9000) }
   const TOUR = [[[1080, 60, 160], [657, 5, 59], 9], [[720, 8, 60], [560, 14, 60], 9], [[120, 46, 60], [-45, 24, 149], 10], [[-130, 60, 290], [-45, 20, 149], 9], [[80, 14, -160], [37, 4, -213], 8], [[820, 60, -930], [560, 0, -640], 10], [[-300, 210, -380], [-1500, 0, -900], 11], [[-1960, 70, -1330], [-2070, 6, -1520], 10], [[900, 520, 1100], [-600, 0, -300], 12]]
@@ -214,7 +216,8 @@ async function start() {
   const sky_ = weather(scene, air, level), setWeather = (n, now) => { sky_.set(n, now); for (const b of document.querySelectorAll('[data-weather]')) b.setAttribute('aria-pressed', b.dataset.weather === n); if (now) { air.set(hour); need = 3 } }
   for (const b of document.querySelectorAll('[data-weather]')) { const set = () => { b.title = t(b.dataset.weather); b.setAttribute('aria-label', b.title) }; set(); onLang(set); b.onclick = () => { setWeather(b.dataset.weather); toast(t(b.dataset.weather)) } }
   // ── Время суток ──
-  const setHour = (h) => { hour = h; air.set(h); r.shadowMap.needsUpdate = true; need = 3; const m = Math.round(h * 60), t = `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; $('#clock').textContent = $('#clock2').textContent = t; $('#time').value = h; $('#time').setAttribute('aria-valuetext', t) }
+  // Сменился час — сменилось и число машин. Ползунок тянут: ждём, пока остановится
+  const setHour = (h) => { hour = h; clearTimeout(crowdT); crowdT = setTimeout(() => { const n = Math.round(RUSH * crowdAt(hour)); cars.crowd(n, Math.abs(n - crowd) > 300); crowd = n }, 250); air.set(h); r.shadowMap.needsUpdate = true; need = 3; const m = Math.round(h * 60), t = `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; $('#clock').textContent = $('#clock2').textContent = t; $('#time').value = h; $('#time').setAttribute('aria-valuetext', t) }
   $('#time').addEventListener('input', (e) => pickHour(+e.target.value)); for (const b of document.querySelectorAll('[data-hour]')) b.onclick = () => pickHour(+b.dataset.hour)
   // Телефон: панели спрятаны за двумя кнопками, открыта не больше чем одна
   const small = matchMedia('(max-width:760px),(max-height:520px)'), sheet = (n) => { for (const k of ['mtop', 'mdock']) { const v = k === n && !cls.contains(k); cls.toggle(k, v); $('#' + k).setAttribute('aria-expanded', v) } if (small.matches && !cls.contains('mtop')) { $('#found').hidden = true; $('#q').blur() } }
