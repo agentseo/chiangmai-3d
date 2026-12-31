@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { dice, patch, NOISE } from './util.js'
+import { dice, patch, NOISE, RELIEF } from './util.js'
 // Один слой = один пролёт (4 м) на один этаж. rgb — рисунок, alpha: 255 — крашеная стена
 // (берёт цвет дома), 128 — свои цвета, 0 — стекло (отражает небо и светится ночью).
 export const L = { shutter: 0, shopglass: 1, open: 2, balcony: 3, louvre: 4, house: 5, teak: 6, small: 7, condo: 8, condoAC: 9, hotel: 10, curtain: 11, mall: 12, plain: 13, temple: 14, school: 15, parking: 16, houseDoor: 17, brick: 18, arch: 19 }
@@ -72,6 +72,15 @@ export function photoArray(images, size = 512) {
   t.onUpdate = () => { t.image.data = null }
   return t
 }
+// Рельеф: полоса из n квадратов друг под другом → массив без цветового пространства
+export function stripArray(im, n) {
+  const w = im.width, cv = document.createElement('canvas'); cv.width = w; cv.height = w * n
+  const c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(im, 0, 0)
+  const t = new T.DataArrayTexture(new Uint8Array(c.getImageData(0, 0, w, w * n).data.buffer), w, w, n)
+  Object.assign(t, { format: T.RGBAFormat, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true })
+  t.onUpdate = () => { t.image.data = null }
+  return t
+}
 // Комната за стеклом: луч взгляда продолжаем до задней стены, пола, потолка или боковой стены. Геометрии у неё нет
 const ROOM = `vec3 room(vec2 cell,float kind,float seed){
  bool shop=kind>.5,cafe=kind>1.5;
@@ -96,7 +105,7 @@ export function wallMaterial(tex) {
     uniforms: { fac: { value: tex } },
     vert: 'attribute vec4 cell;varying vec4 vCell;varying vec3 vWp;varying vec3 vNw;\n',
     vertex: { begin_vertex: '#include <begin_vertex>\n vCell=cell;vWp=position;vNw=normal;' },
-    frag: `precision highp sampler2DArray;uniform sampler2DArray fac;varying vec4 vCell;varying vec3 vWp;varying vec3 vNw;vec4 fx;float lit,rm;\n` + NOISE + ROOM,
+    frag: RELIEF + `uniform sampler2DArray fac;varying vec4 vCell;varying vec3 vWp;varying vec3 vNw;vec4 fx;float lit,rm;\n` + NOISE + ROOM,
     fragment: {
       color_fragment: `float seed=vCell.w,lay=floor(vCell.z+.5),grd=floor(lay/32.);lay-=grd*32.;
  vec2 cl=floor(vCell.xy);float up=step(1.,cl.y);
@@ -109,6 +118,10 @@ export function wallMaterial(tex) {
  float h=hs(cl+seed*17.3);float shop=(1.-up)*step(.45+.4*late,hs(vec2(seed,3.)));
  lit=g*max(step(1.-.34*night*(1.-.72*late),h),shop)*night;fx.a=g;`,
       roughnessmap_fragment: '#include <roughnessmap_fragment>\n roughnessFactor=mix(.92,.12,fx.a);diffuseColor.rgb*=1.-.14*wet;',
+      // Штукатурка в метрах, а не в клетках фасада; стекло остаётся гладким
+      normal_fragment_maps: `#include <normal_fragment_maps>
+ {vec3 tw=vec3(vNw.z,0.,-vNw.x);vec2 q=vec2(dot(vWp,tw),-vWp.y)/2.4,dx=dFdx(q),dy=dFdy(q);float k=look*(1.-fx.a)*(1.-smoothstep(40.,90.,distance(cameraPosition,vWp)));
+ if(k>.01){vec3 s=slope(q,5.,dx,dy);normal=normalize(normal+(viewMatrix*vec4(tw*s.x+vec3(0.,s.y,0.),0.)).xyz*k*.8);}}`,
       metalnessmap_fragment: '#include <metalnessmap_fragment>\n metalnessFactor=fx.a*.35;',
       emissivemap_fragment: `#include <emissivemap_fragment>
  {float t=hs(floor(vCell.xy)*3.1+seed);vec3 w=mix(vec3(1.,.62,.28),mix(vec3(1.,.86,.62),vec3(.72,.88,1.),step(.86,t)),step(.45,t));
@@ -122,13 +135,18 @@ export function roofMaterial(tex) {
     uniforms: { rf: { value: tex } },
     vert: 'attribute vec3 cell;varying vec3 vCell;varying vec3 vW;\n',
     vertex: { begin_vertex: '#include <begin_vertex>\n vCell=cell;vW=position;' },
-    frag: 'precision highp sampler2DArray;uniform sampler2DArray rf;varying vec3 vCell;varying vec3 vW;\n' + NOISE,
+    frag: RELIEF + 'uniform sampler2DArray rf;varying vec3 vCell;varying vec3 vW;\n' + NOISE,
     fragment: {
       color_fragment: `float l=floor(vCell.z+.5);vec3 t=textureGrad(rf,vec3(vCell.xy,l),dFdx(vCell.xy),dFdy(vCell.xy)).rgb;
  float lum=dot(t,vec3(.3,.59,.11));float mean=l<.5?.027:l<1.5?.193:l<2.5?.36:.49;
  float grime=ns(vW.xz*.35)*.6+ns(vW.xz*1.9)*.4;
  diffuseColor.rgb=vColor.rgb*clamp(lum/mean,.4,1.65)*(.72+.42*grime);`,
-      roughnessmap_fragment: '#include <roughnessmap_fragment>\n roughnessFactor=(l>1.5&&l<2.5?.5:.88)*(1.-.55*wet);diffuseColor.rgb*=1.-.28*wet;',
+      roughnessmap_fragment: `#include <roughnessmap_fragment>
+ vec3 sl=vec3(0.);float rk=look*step(l,2.5)*(1.-smoothstep(250.,600.,distance(cameraPosition,vW)));vec2 rx=dFdx(vCell.xy),ry=dFdy(vCell.xy);if(rk>.01)sl=slope(vCell.xy,l+2.,rx,ry);
+ roughnessFactor=(l>1.5&&l<2.5?.5:mix(.88,sl.z+.2,rk))*(1.-.55*wet);diffuseColor.rgb*=1.-.28*wet;`,
+      // Оси рисунка на скате — из производных: крыши повёрнуты как угодно
+      normal_fragment_maps: `#include <normal_fragment_maps>
+ if(rk>.01){vec3 e=-vViewPosition,a=cross(dFdy(e),normal),b=cross(normal,dFdx(e)),tu=a*rx.x+b*ry.x,tv=a*rx.y+b*ry.y;float m=max(dot(tu,tu),dot(tv,tv));if(m>0.)normal=normalize(normal+(tu*sl.x-tv*sl.y)*inversesqrt(m)*faceDirection*rk);}`,
     },
   })
 }

@@ -5,7 +5,7 @@ import { grass } from './grass.js'
 import { U, focus, inside, freeze } from './util.js'
 import { loadCityData, buildHitGrid, buildRoadGrid } from './fast-data.js'
 import { mergeTempleFar, createWarmer } from './opt-scene.js'
-import { facadeArray, photoArray, wallMaterial, roofMaterial } from './facades.js'
+import { facadeArray, photoArray, stripArray, wallMaterial, roofMaterial } from './facades.js'
 import { relief } from './relief.js'
 import { mountBuildings, ground, water, mountRoads, pairs, Chunks } from './city.js'
 import { landmarks } from './landmarks.js'
@@ -68,6 +68,7 @@ async function start() {
   // Запускаем параллельную загрузку data.bin, готовых масок и всех текстур
   const names = ['tile_dark', 'tile_clay', 'metal', 'concrete', 'asphalt', 'paving', 'grass', 'ground', 'brick', 'planks', 'plaster']
   const loadImgs = Object.fromEntries(names.map((n) => [n, imgEl(`tex/${n}.jpg`)]))
+  const reliefImg = imgEl('tex/relief.jpg')
   let [{ raw, city }, skyBmp, satBmp, gmaskBmp, treeBmp, palmBmp] = await Promise.all([
     loadCityData('data.bin'),
     loadBmp('tex/sky.webp', true),
@@ -77,6 +78,7 @@ async function start() {
     loadBmp('tex/palm.webp', true),
   ])
   const I = {}; for (const n of names) I[n] = await loadImgs[n]
+  U.relief.value = stripArray(await reliefImg, 7)
   const map = (i, rep = true, flip = true, cs = T.SRGBColorSpace) => {
     const tx = new T.Texture(i); tx.colorSpace = cs; tx.anisotropy = 8; tx.flipY = flip
     tx.wrapS = tx.wrapT = rep ? T.RepeatWrapping : T.ClampToEdgeWrapping; tx.needsUpdate = true; return tx
@@ -198,8 +200,10 @@ async function start() {
   console.log({ ...green, ...st.count, ...lots.count, вывески: sg.count, столбы: tall.count })
 
   // ── Камера ──
-  // Новая картинка: тени в углах, кривая AgX, отскок света. Пока проба: ?look=new
-  const setLook = (v) => { post.uniforms.look.value = +v; air.look = v ? 1 : 0; air.set(hour); need = 3 }
+  // Новая картинка: тени в углах, кривая AgX, отскок света. Прежняя — ?look=old
+  // Медленно даже при чёткости 1: тень в углах выключается раньше, чем картинка станет мельче экрана
+  const nooks = (v) => { post.uniforms.nooks.value = v; post.raw.resolveDepthBuffer = !!(v && post.uniforms.look.value); need = 3 }
+  const setLook = (v) => { post.uniforms.look.value = +v; U.look.value = v ? 1 : 0; nooks(post.uniforms.nooks.value); air.look = v ? 1 : 0; air.set(hour); need = 3 }
   let need = 3, hour = startHour, crowdT = 0, crowd = Math.round(RUSH * crowdAt(startHour)), hintT = 0, toastT = 0
   const gait = () => { const w = document.body.dataset.mode === 'walk'; $('#gait span').textContent = t(w ? 'fly' : 'walk'); $('#up').setAttribute('aria-label', t(w ? 'jump' : 'up')) }; onLang(gait); gait()
   const pad = { x: 0, y: 0, lift: 0, run: false, id: null }, cls = document.body.classList, press = (id, v) => $(id).setAttribute('aria-pressed', v)
@@ -329,7 +333,7 @@ async function start() {
   canvas.addEventListener('webglcontextrestored', () => location.reload())
   // ── Кадр ──
   const size = () => { const w = shooting ? 1600 : Math.max(1, innerWidth), h = shooting ? 900 : Math.max(1, innerHeight), k = shooting ? 1 : Math.min(devicePixelRatio, scale); r.setPixelRatio(k); r.setSize(w, h, !shooting); cam.aspect = w / h; cam.updateProjectionMatrix(); post.resize(Math.round(w * k), Math.round(h * k)) }
-  let scale = Math.min(1.5, devicePixelRatio || 1), slow = 0.016, calmT = 0, fails = 0; const cap = scale; addEventListener('resize', size); size()
+  let scale = Math.min(1.5, devicePixelRatio || 1), slow = 0.016, calmT = 0, fails = 0, drops = 0; const cap = scale; addEventListener('resize', size); size()
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, ground0 = new T.Vector3(), lastS = new T.Vector3(1e9, 0, 0), prevEye = new T.Vector3(1e9, 0, 0); let lastR = 0
   let shade = null, glass = null, lake = null
   function frame(dt, t) {
@@ -368,7 +372,7 @@ async function start() {
   ctl.finger = touch({ canvas, pad, el: $('#pad'), knob: $('#pad i'), up: $('#up'), down: $('#down'), start: () => { ctl.cancel(); cls.add('once') }, aim: (x, y) => { ray.setFromCamera(ndc.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), cam); ctl.jump(ray.ray.direction) } }); $('#gait').onclick = () => $('#walk').click()
   // Подписи мест не мешают вести пальцем: сдвинул — это взгляд или ход, коснулся — открыл место
   { let m0 = null, slid = false; const mk = $('#marks'); mk.addEventListener('pointerdown', (e) => { slid = false; m0 = null; if (e.pointerType === 'mouse') return; m0 = [e.pointerId, e.clientX, e.clientY]; ctl.press(e) }); addEventListener('pointermove', (e) => { if (m0?.[0] === e.pointerId && Math.hypot(e.clientX - m0[1], e.clientY - m0[2]) > 10) slid = true }); mk.addEventListener('click', (e) => { if (slid && e.detail) { e.stopPropagation(); e.preventDefault() } slid = false }, true) }
-  ctl.look([1010, 105, 330], [430, 0, -40]); setHour(hour); setLook(qs.get('look') === 'new'); if (qs.get('newyear') === '1') setParty(true, !!(qs.get('at') || guide.fromLink(qs))); if (WEATHER.includes(qs.get('weather'))) setWeather(qs.get('weather'), true)
+  ctl.look([1010, 105, 330], [430, 0, -40]); setHour(hour); setLook(qs.get('look') !== 'old'); if (qs.get('newyear') === '1') setParty(true, !!(qs.get('at') || guide.fromLink(qs))); if (WEATHER.includes(qs.get('weather'))) setWeather(qs.get('weather'), true)
   openLink()
   // Выставляем начальную видимость и порционно компилируем только шейдеры первого кадра; остальное и VBO — фоном после body.ready
   focus(cam.position, 1, true, cam)
@@ -388,10 +392,10 @@ async function start() {
     if (++tick % (movedMini ? 3 : 10) === 0) { mpx = cam.position.x; mpz = cam.position.z; myaw = ctl.yaw; plan.drawMini() }
     if (tick % 20 === 0) { if (shown && !shown.story && !ctl.busy() && Math.hypot(shown.x - cam.position.x, shown.z - cam.position.z) > 260) hideCard(); const n = cam.position.y < 260 ? streetAt(cam.position.x, cam.position.z) : ''; if (n !== place) $('#where').textContent = place = n }
     slow = slow * 0.97 + dt * 0.03
-    if (now - T0 > 4000) { if (slow > 0.034 && glass.on && glass.near < 170) { glass.on = false; slow = 0.016; calmT = now } else if (slow > 0.034 && scale > 0.75) { scale = Math.max(0.75, scale - 0.25); fails++; slow = 0.016; calmT = now; size() } else if (slow < 0.02 && scale < cap && fails < 3 && now - calmT > 10000) { scale = Math.min(cap, scale + 0.25); calmT = now; size() } }
+    if (now - T0 > 4000) { if (slow > 0.034 && glass.on && glass.near < 170) { glass.on = false; slow = 0.016; calmT = now } else if (slow > 0.034 && scale <= 1 && post.uniforms.look.value && post.uniforms.nooks.value) { nooks(0); drops++; slow = 0.016; calmT = now } else if (slow > 0.034 && scale > 0.75) { scale = Math.max(0.75, scale - 0.25); fails++; slow = 0.016; calmT = now; size() } else if (slow < 0.02 && scale < cap && fails < 3 && now - calmT > 10000) { scale = Math.min(cap, scale + 0.25); calmT = now; size() } else if (slow < 0.02 && !post.uniforms.nooks.value && drops < 3 && now - calmT > 10000) { nooks(1); calmT = now } }
   }
   requestAnimationFrame(loop)
-  Object.assign(window, { cm: { glass, shade, shops7, pins, guide, setLook, late: U.late, ny, setParty, st, port, roar, turf, detail, boards: sg.all, ray: () => new T.Raycaster(), tales, level, lots, tall, holy, folk, weather: sky_, setWeather, cars, cam, ctl, scene, r, setHour, go, hit, wall, onRoad, map: plan, openMap, city, all, setLang } })
+  Object.assign(window, { cm: { glass, shade, shops7, pins, guide, setLook, relief: (v) => { U.look.value = v; need = 3 }, nooks, look: () => ({ look: post.uniforms.look.value, nooks: post.uniforms.nooks.value, depth: post.raw.resolveDepthBuffer }), late: U.late, ny, setParty, st, port, roar, turf, detail, boards: sg.all, ray: () => new T.Raycaster(), tales, level, lots, tall, holy, folk, weather: sky_, setWeather, cars, cam, ctl, scene, r, setHour, go, hit, wall, onRoad, map: plan, openMap, city, all, setLang } })
   async function shots() {
     let t = 10; for (const s of qs.get('shots').split('|').filter((q2) => q2.includes(':'))) { const [n, v] = s.split(':'), a = v.split(',').map(Number); cam.fov = a[7] || 48; cam.updateProjectionMatrix(); setHour(a[6], true); cam.position.set(a[0], a[1], a[2]); cam.lookAt(a[3], a[4], a[5]); sl.visible = !!a[8]; sl.material.uniforms.on.value = a[8] ? 1 : 0; if (a[8]) t = 95; setWeather(WEATHER[a[9] || 0], true); await new Promise((q2) => setTimeout(q2, 60)); for (let i = 0; i < 1500 && (i < 4 || !cars.settled); i++) { cars.update(0.01, (t += 0.01), cam.position); await new Promise((q2) => setTimeout(q2, 10)) } need = 4; const t0 = performance.now(); for (let i = 0; i < 12; i++) { if (a[10] && i === 11) sky_.strike(cam.position, cam.getWorldDirection(v3)); frame(0.05, (t += 0.05)) } const gx = r.getContext(), px = new Uint8Array(4); gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); const ms = (performance.now() - t0) / 12; r.info.autoReset = false; r.info.reset(); frame(0.05, (t += 0.05)); const { calls, triangles } = r.info.render; r.info.autoReset = true; const b = await new Promise((q2) => canvas.toBlob(q2, 'image/jpeg', 0.93)); await fetch('/shot/' + n + '.jpg', { method: 'POST', body: b }); await say(`${n}: ${ms.toFixed(1)} мс/кадр, вызовов ${calls}, треугольников ${(triangles / 1e6).toFixed(2)} млн`) }
     if (qs.has('perf')) { const groups = {}; scene.traverse((o) => { if (o.isMesh || o.isLineSegments) { const k = o.name.replace(/\d$/, '') || (o.isInstancedMesh ? 'inst' : o.material.customProgramCacheKey?.().slice(0, 9) || 'mesh'); (groups[k] ||= []).push(o) } }); const gx = r.getContext(), px = new Uint8Array(4), time = (sh) => { let t0; for (let i = 0; i < 13; i++) { if (i === 3) { gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); t0 = performance.now() } need = 0; r.shadowMap.needsUpdate = sh; U.time.value += 0.01; r.setRenderTarget(post.raw); r.clear(); r.render(scene, cam); post.finish() } gx.readPixels(0, 0, 1, 1, gx.RGBA, gx.UNSIGNED_BYTE, px); return ((performance.now() - t0) / 10).toFixed(1) }; await say('PERF с тенями ' + time(true) + ', без обновления теней ' + time(false)); for (const [k, l] of Object.entries(groups)) { const on = l.filter((o) => o.visible); on.forEach((o) => (o.visible = false)); const v = time(false); on.forEach((o) => (o.visible = true)); await say('  без ' + k + ' ' + v) } }

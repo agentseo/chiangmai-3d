@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { M } from './mirror.js'
-import { quad, Buf, freeze, thin, swapLod, dice, area, patch, NOISE, PUDDLE, U, inside, lod, mat4, merge, brick } from './util.js'
+import { quad, Buf, freeze, thin, swapLod, dice, area, patch, NOISE, PUDDLE, U, inside, lod, mat4, merge, brick, RELIEF } from './util.js'
 import { L } from './facades.js'
 import { hipRoof } from './roofs.js'
 const CH = 800, BAY = 4, FLOOR = 3.3
@@ -153,9 +153,10 @@ export function water(scene, city, tex) {
 export const big = (k) => k <= 3
 export function mountRoads(scene, res, tex) {
   const paved = (key, map, tint, off) => patch(new T.MeshStandardMaterial({ roughness: 0.93, polygonOffset: true, polygonOffsetFactor: off, polygonOffsetUnits: off * 6 }), key, {
-    uniforms: { rmap: { value: map } }, vert: 'attribute vec4 road;attribute vec3 kind;varying vec4 vR;varying vec3 vK;varying vec3 vW;', vertex: { begin_vertex: '#include <begin_vertex>\n vR=road;vK=kind;vW=position;' }, frag: 'uniform sampler2D rmap;varying vec4 vR;varying vec3 vK;varying vec3 vW;\n' + NOISE + PUDDLE,
+    uniforms: { rmap: { value: map } }, vert: 'attribute vec4 road;attribute vec3 kind;varying vec4 vR;varying vec3 vK;varying vec3 vW;', vertex: { begin_vertex: '#include <begin_vertex>\n vR=road;vK=kind;vW=position;' }, frag: 'uniform sampler2D rmap;varying vec4 vR;varying vec3 vK;varying vec3 vW;\n' + RELIEF + NOISE + PUDDLE,
     fragment: { roughnessmap_fragment: `#include <roughnessmap_fragment>
  float pd=wet<.01?0.:smoothstep(-4.6,-3.,vW.y)*pud(vW.xz)*smoothstep(.35,1.,wet);roughnessFactor=mix(roughnessFactor,.4,wet);roughnessFactor=mix(roughnessFactor,.05,pd);diffuseColor.rgb*=1.-.42*wet-.22*pd;`, normal_fragment_maps: `#include <normal_fragment_maps>
+ {float ds=distance(cameraPosition,vW),k=look*(1.-smoothstep(50.,120.,ds))*(1.-pd);vec2 q=vec2(vW.x,-vW.z)/${key === 'asph' ? '5.' : '2.6'},dx=dFdx(q),dy=dFdy(q);if(k>.01){vec3 s=slope(q,${key === 'asph' ? '0.' : '1.'},dx,dy);normal=normalize(normal+(viewMatrix*vec4(s.x,0.,s.y,0.)).xyz*k);}}
  if(wet>.3){float dn=distance(cameraPosition,vW);if(dn<45.){vec2 dr=drops(vW.xz,time)*rain*(.05+.16*pd)*(1.-dn/45.);normal=normalize(normal+(viewMatrix*vec4(dr.x,0.,dr.y,0.)).xyz);}}`, color_fragment: `vec2 p=vW.xz;float far=smoothstep(60.,500.,distance(cameraPosition,vW));vec3 t=texture2D(rmap,p/${key === 'asph' ? '5.' : '2.6'}).rgb;t=mix(t,vec3(dot(t,vec3(.33))),.5);
  float wear=ns(p*.6)*.5+ns(p*.09)*.5;diffuseColor.rgb=${tint};
  ${key === 'asph' ? `float hw=vR.w,u=vR.x,v=vR.y,e=vR.z-v,aa=fwidth(u)*.8+.002;float ln=0.;vec3 lc=vec3(.78);

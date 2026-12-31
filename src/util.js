@@ -143,12 +143,12 @@ export function swapLod(nearM, farM, limit) {
 }
 // Общие для всех материалов значения: ночь 0..1, время в секундах.
 // late: глубокая ночь, 0 до 22 часов и 1 с полуночи до 4 утра
-export const U = { night: { value: 0 }, late: { value: 0 }, time: { value: 0 }, wet: { value: 0 }, rain: { value: 0 }, sat: { value: null }, box: { value: new T.Vector4() } }
+export const U = { night: { value: 0 }, late: { value: 0 }, time: { value: 0 }, wet: { value: 0 }, rain: { value: 0 }, look: { value: 0 }, relief: { value: null }, sat: { value: null }, box: { value: new T.Vector4() } }
 export function patch(m, key, { uniforms = {}, vert = '', vertex = {}, frag = '', fragment = {} }) {
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { night: U.night, late: U.late, time: U.time, wet: U.wet, rain: U.rain }, uniforms)
+    Object.assign(s.uniforms, { night: U.night, late: U.late, time: U.time, wet: U.wet, rain: U.rain, look: U.look, relief: U.relief }, uniforms)
     s.vertexShader = 'uniform float time;\n' + vert + '\n' + s.vertexShader
-    s.fragmentShader = 'uniform float night,late,time,wet,rain;\n' + frag + '\n' + s.fragmentShader
+    s.fragmentShader = 'uniform float night,late,time,wet,rain,look;\n' + frag + '\n' + s.fragmentShader
     for (const k in vertex) s.vertexShader = s.vertexShader.replace(`#include <${k}>`, vertex[k])
     if (!fragment.roughnessmap_fragment) fragment = { ...fragment, roughnessmap_fragment: '#include <roughnessmap_fragment>\n roughnessFactor*=1.-.4*wet;diffuseColor.rgb*=1.-.2*wet;' }
     for (const k in fragment) s.fragmentShader = s.fragmentShader.replace(`#include <${k}>`, fragment[k])
@@ -162,6 +162,11 @@ float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i)
 export const PUDDLE = `float pud(vec2 p){return smoothstep(.56,.66,ns(p*.21)*.62+ns(p*.9+5.)*.38);}
 vec2 drops(vec2 p,float t){vec2 s=vec2(0.);for(int k=0;k<2;k++){vec2 q=p*(k==0?1.7:2.9)+float(k)*7.3,i=floor(q);float h=hs(i),a=fract(t*1.5+h);vec2 c=fract(q)-.5-(vec2(hs(i+3.),hs(i+9.))-.5)*.5;float r=length(c),w=(r-a*.45)*26.;s+=c/max(r,.02)*sin(w)*exp(-w*w*.12)*(1.-a)*step(r,.49);}return s;}
 `
+// Рельеф (tools/relief.py): слой 0 асфальт, 1 тротуар, 2 тёмная черепица, 3 глиняная, 4 профлист, 5 штукатурка, 6 кирпич.
+// slope даёт наклон вправо и вверх по рисунку и шероховатость; рисунок в массиве лежит верхом вниз
+export const RELIEF = `precision highp sampler2DArray;uniform sampler2DArray relief;
+vec3 slope(vec2 uv,float l,vec2 dx,vec2 dy){vec3 q=textureGrad(relief,vec3(uv,l),dx,dy).rgb;return vec3((q.xy-.5)*2.5,q.z);}
+`
 // Единый шейдер для раскрашенных деталей: flood и decay в uniform-ах, чтобы 10 материалов делили 2-3 программы вместо 15+.
 export function painted(key, { flood = 0, decay = 14, roughness = 0.75, metalness = 0, map = null, bricks = null, paint = false } = {}) {
   const m = new T.MeshStandardMaterial({ vertexColors: true, roughness, metalness, map, side: T.DoubleSide })
@@ -170,8 +175,11 @@ export function painted(key, { flood = 0, decay = 14, roughness = 0.75, metalnes
     uniforms: { uFlood: { value: flood }, uDecay: { value: Math.max(0.1, decay) }, ...(bricks ? { bk: { value: bricks } } : {}) },
     vert: 'varying vec3 vW;varying vec3 vN2;\n',
     vertex: { begin_vertex: '#include <begin_vertex>\n vec4 wq=vec4(transformed,1.);\n#ifdef USE_INSTANCING\n wq=instanceMatrix*wq;\n#endif\n vW=(modelMatrix*wq).xyz;vN2=normal;', ...(paint ? { color_vertex: 'vColor=vec4(color,1.);\n#ifdef USE_INSTANCING_COLOR\n if(all(greaterThan(color,vec3(.99)))&&all(lessThan(color,vec3(1.01))))vColor.rgb*=instanceColor.rgb;\n#endif' } : {}) },
-    frag: 'uniform float uFlood,uDecay;varying vec3 vW;varying vec3 vN2;\n' + (bricks ? 'uniform sampler2D bk;\n' : '') + NOISE,
+    frag: 'uniform float uFlood,uDecay;varying vec3 vW;varying vec3 vN2;\n' + (bricks ? RELIEF + 'uniform sampler2D bk;\n' : '') + NOISE,
     fragment: {
+      ...(bricks ? { normal_fragment_maps: `#include <normal_fragment_maps>
+ {vec3 an=abs(vN2),tu=an.y<=.6&&an.x>an.z?vec3(0.,0.,1.):vec3(1.,0.,0.),tv=an.y>.6?vec3(0.,0.,1.):vec3(0.,1.,0.);vec2 q=vec2(dot(vW,tu),-dot(vW,tv))/2.1,dx=dFdx(q),dy=dFdy(q);float k=look*(1.-smoothstep(50.,110.,distance(cameraPosition,vW)));
+ if(k>.01){vec3 s=slope(q,6.,dx,dy);normal=normalize(normal+(viewMatrix*vec4(tu*s.x+tv*s.y,0.)).xyz*k);}}` } : {}),
       color_fragment: '#include <color_fragment>\n diffuseColor.rgb=min(diffuseColor.rgb,vec3(1.));{vec3 an=abs(vN2);vec2 q=an.y>.6?vW.xz:vec2(vW.x*an.z+vW.z*an.x,vW.y);diffuseColor.rgb*=.91+.12*ns(q*.55)+.06*ns(q*2.3+7.);}' + (bricks ? '{vec3 an=abs(vN2);vec2 q=an.y>.6?vW.xz:an.x>an.z?vW.zy:vW.xy;vec3 b=texture2D(bk,q/2.1).rgb;float l=dot(b,vec3(.33))/.17;diffuseColor.rgb*=mix(1.,l,.75)*(.7+.5*ns(vW.xz*.23+vW.y*.31));diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.62,.7,.52),smoothstep(.55,.85,ns(vW.xz*.4+vW.y*.2))*.6);}' : ''),
       emissivemap_fragment: `#include <emissivemap_fragment>
  if(vColor.r>1.5){totalEmissiveRadiance+=vColor.rgb*(.05+night*.95);}
