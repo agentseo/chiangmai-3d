@@ -3,7 +3,7 @@ import { buildNet, SPEED } from './net.js'
 import { zones, routes } from './routes.js'
 import { sim, DT, KINDS, STRIDE, kindOf } from './sim.js'
 export { KINDS, kindOf }
-// Машин в час пик и доля по часам. Подобрано под TomTom за 2025 год: на крупных улицах утром 24,3 км/ч, вечером 20,2, ночью 37–38 (tools/traffic.mjs tomtom).
+// Машин в час пик и доля по часам. Подобрано под TomTom за 2025 год: на крупных улицах утром 24,3 км/ч, вечером 20,2, ночью 37–38 (tools/traffic.mjs night, morning, evening).
 // Середина дня — допущение: суточного графика по Чиангмаю в открытых данных не нашли
 export const RUSH = 11500
 const DAY = [[0, 0.12], [3, 0.06], [5, 0.1], [6, 0.3], [7, 0.65], [8, 0.75], [9, 0.65], [10, 0.45], [12, 0.5], [15, 0.5], [16, 0.75], [17, 1], [18.5, 1], [19.5, 0.7], [21, 0.45], [22, 0.3], [24, 0.12]]
@@ -19,16 +19,16 @@ export function build(city, count, want, t, warm = 60) {
   const S = sim(net, zs, R, count, rnd); S.crowd(want, true); S.skip(t - warm); const H = heat(net, S); for (let i = 0; i < warm / DT; i++) S.step(DT), H.note(); S.skip(t)
   return { S, net, R, H }
 }
-// ── Скорость на улицах для карты ── Улицу между светофорами делим на куски до 200 м, считая от светофора назад: иначе короткий отрезок у стоп-линии красный всегда, а в длинном очередь не видна
+// ── Скорость на улицах для карты ── Отрезки улицы между перекрёстками собираем в куски до 200 м, считая от светофора назад (отрезок длиннее 200 м остаётся целым): иначе короткий отрезок у стоп-линии красный всегда, а в длинном очередь не видна
 export function heat(net, S) {
   const { nE, k, len, live, succOff, succ, turn, from, sig, feedOff, feed, one, hw, pts, ptOff } = net, part = new Int32Array(nE).fill(-1), far = new Float32Array(nE); let n = 0
   const on = (c) => turn[c] === 0 && k[from[c]] === k[succ[c]] && sig[from[c]] < 0
   const back = (e) => { const q = [e]; while (q.length) { const b = q.pop(); for (let j = feedOff[b]; j < feedOff[b + 1]; j++) { const c = feed[j], a = from[c]; if (part[a] >= 0 || !on(c)) continue; if (far[b] + len[a] > 200) (part[a] = n++), (far[a] = len[a]); else (part[a] = part[b]), (far[a] = far[b] + len[a]); q.push(a) } } }
   for (let e = 0; e < nE; e++) if (live[e] && part[e] < 0) { let last = true; for (let c = succOff[e]; c < succOff[e + 1]; c++) if (on(c)) last = false; if (last) (part[e] = n++), (far[e] = len[e]), back(e) }
   for (let e = 0; e < nE; e++) if (live[e] && part[e] < 0) (part[e] = n++), (far[e] = len[e]), back(e) // замкнутые кольца
-  const way = new Float32Array(n), time = new Float32Array(n), out = new Uint8Array(nE), show = Int32Array.from({ length: nE }, (_, e) => e).filter((e) => live[e] && k[e] <= 4); let at = 0
+  const way = new Float32Array(n), time = new Float32Array(n), show = Int32Array.from({ length: nE }, (_, e) => e).filter((e) => live[e] && k[e] <= 4); let at = 0
   return {
-    clear() { way.fill(0); time.fill(0) },
+    clear() { way.fill(0); time.fill(0); at = -1e9 },
     // Раз в секунду; старое забывается за две минуты: это примерно цикл светофора
     note() { if (S.st.t - at < 1 && S.st.t >= at) return; at = S.st.t; for (let i = 0; i < n; i++) (way[i] *= 0.992), (time[i] *= 0.992); for (let i = 0; i < S.count; i++) { const e = S.edge[i]; if (e >= 0) (way[part[e]] += S.v[i]), time[part[e]]++ } },
     speed: (e) => (time[part[e]] < 2 ? NaN : way[part[e]] / time[part[e]]), part,
@@ -46,13 +46,13 @@ export function local(city, all, want, start) {
   let roads = null; read(); return { S, net, edges: E, ready: true, crowd: S.crowd, streets: () => (roads ||= { lines: H.lines(), levels: null }, (roads.levels = H.levels()), roads), frame(dt, t, eye) { S.st.eye = [eye.x, eye.z]; S.step(dt, t); H.note(); read() } }
 }
 export function remote(city, all, want, start) {
-  const w = new Worker('traffic.js', { type: 'module' }), q = [], me = { ready: false, crowd(n, now) { next = { want: n, now: now || next?.now } }, frame, get settled() { return me.failed || (me.ready && !next && !asked && q.length > 1) } }; let next = null, asked = false, map = null, askedAt = -9
+  const w = new Worker('traffic.js', { type: 'module' }), q = [], me = { ready: false, crowd(n, now) { next = { want: n, now: now || next?.now } }, frame, get settled() { return me.failed || (me.ready && !next && !asked && q.length > 1) } }; let next = null, asked = false, map = null, askedAt = -9, drawn = false, last = start, spot = null
   const { roads, signs, furn, box } = city; w.postMessage({ city: { box, roads, signs, furn: { traffic_signals: furn.traffic_signals } }, count: all.length, want, t: start })
   w.onerror = (e) => { console.error('поток движения:', e.message || e.type); w.terminate(); me.failed = true }
   w.onmessage = ({ data: d }) => { if (d.ready) { me.ready = true; return } if (d.levels) { map = { lines: d.lines || map.lines, levels: d.levels }; return } asked = false; q.push(d) }
   // Рисуем момент t между двумя снимками модели
   function frame(dt, t, eye) {
-    if (!me.ready || me.failed) return; while (q.length > 2 && q[1].t <= t) drop()
+    if (!me.ready || me.failed) return; last = t; spot = [eye.x, eye.z]; while (q.length > 2 && q[1].t <= t) drop()
     if (q.length > 1 && q[1].t - q[0].t > 2) drop() // часы переставлены: между такими снимками не едем, ждём следующий
     if (!asked && (q.length < 2 || q.at(-1).t < t + 0.12)) { asked = true; w.postMessage({ t, eye: [eye.x, eye.z], ...next }); next = null }
     if (q.length < 2) return; const A = q[0].cars, B = q[1].cars, k = Math.max(0, Math.min(1, (t - q[0].t) / (q[1].t - q[0].t || 1)))
@@ -63,6 +63,11 @@ export function remote(city, all, want, start) {
   }
   const drop = () => { const o = q.shift().cars; w.postMessage({ cars: o }, [o.buffer]) }
   // Скорости улиц: карта спрашивает каждый кадр, поток — не чаще раза в две секунды. Линии приходят с первым ответом
-  me.streets = () => { const now = performance.now(); if (me.ready && !me.failed && now - askedAt > 2000) (askedAt = now), w.postMessage({ streets: map ? 1 : 2 }); return map }
+  // Пока карта открыта, сцена стоит и frame не зовут: новый час, выбранный перед самым открытием, отдаём потоку отсюда
+  me.streets = () => {
+    if (!me.ready || me.failed) return map; const now = performance.now()
+    if (next && !asked) { asked = true; w.postMessage({ t: last, eye: spot, ...next }); next = null; askedAt = -9e9 }
+    if (now - askedAt > 2000) { askedAt = now; w.postMessage({ streets: drawn ? 1 : 2 }); drawn = true } return map
+  }
   return me
 }

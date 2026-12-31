@@ -52,7 +52,7 @@ export function walks({ scene, ctl, level, all, card, hideCard, openMap, map, to
   const end = () => { turn++; if (!w.on) return; w.on = null; setLoud(false); trail(null); box.classList.remove('guide', 'fold'); document.body.classList.remove('walking'); map().touch(); hideCard() }
   // ── Выбор на карте ──
   const paint = () => {
-    list.hidden = !w.choosing; $('#map h2').textContent = t(w.choosing ? 'walks' : 'map'); $('#map header span').hidden = w.choosing; if (!w.choosing || !data) return
+    list.hidden = !w.choosing; $('#map h2').textContent = t(w.choosing ? 'walks' : 'map'); $('#map header span').hidden = $('#flow').hidden = w.choosing; if (!w.choosing || !data) return
     const held = list.contains(document.activeElement)
     $('#walks ul').replaceChildren(...WALKS.map((r) => {
       const on = r.id === w.chosen, b = el('button', { type: 'button' }, el('b', { textContent: say3(r.name) }), el('span', { textContent: say3(r.about) }), el('small', { textContent: `${stopsN(r.stops.length)} · ${far(data[r.id].m)}` }))
