@@ -15,6 +15,7 @@ const face = (p, dist = 26) => p.evaluate((dist) => {
   const { cam, cars, ctl, lamps } = cm, T = cam.position.constructor
   for (const h of cars.heads) { if (h.sig.group < 0) continue; for (let i = 0; i < 12; i++) { const a = (i * Math.PI) / 6; ctl.look([h.x + Math.sin(a) * dist, 7, h.z + Math.cos(a) * dist], [h.x, 4.4, h.z]); cam.updateMatrixWorld(); const g = lamps.pick(innerWidth / 2, innerHeight / 2); if (g === h.sig.group) { const v = new T(h.x, 4.4, h.z).project(cam); return { g, x: ((v.x + 1) * innerWidth) / 2, y: ((1 - v.y) * innerHeight) / 2 } } } }
 }, dist)
+const p0 = async () => (await import('../src/walks-list.js')).WALKS[0].id
 const mode = (p, k) => p.click(`#sig [data-k="${k}"]`)
 try {
   if (part === 'desk') {
@@ -56,6 +57,7 @@ try {
     await p.evaluate(() => cm.ctl.look([3000, 60, 3000], [3000, 0, 2900])); await wait(500); ok('улетел дальше 400 м — закрылась', (await state(p)).shut); await p.close()
     // Ссылки: верная, с мусором, чужая
     const q = await open({ viewport: { width: 1440, height: 820 } }, 'lang=en&hour=18&' + url.replace(/sm=flash/, 'sm=manual') + '&st=5,500,abc&sh=2'); ok('ссылка открывает панель в режиме', await until(q, () => cm.cars.report()?.mode === 'manual')); const r = (await state(q)).r; ok(`чужие секунды отброшены или ограничены: ${r.sec}`, r.sec[0] === 7 && r.sec[1] === 90 && r.sec.slice(2).every((v) => v >= 7 && v <= 90 && v !== 500) && r.hold === 1); await q.close()
+    { const id = await p0(), e = await open({ viewport: { width: 1440, height: 820 } }, `hour=18&walk=${id}&stop=2&` + url); ok('экскурсия и светофор в одной ссылке: открыто и то и другое', await until(e, () => cm.guide.on && cm.lamps.on !== null && cm.lamps.own.size === 1)); await wait(2500); ok('панель не закрылась, после неё карточка экскурсии', await e.evaluate(() => { if (cm.lamps.on === null) return false; cm.lamps.close(); const c = document.querySelector('#card'); return !c.hidden && getComputedStyle(c).visibility === 'visible' })); await e.close() }
     for (const w of ['sig=9999,9999&sm=manual', 'sig=abc&sm=flash', 'sig=,&sm=manual', 'sig=&sh=7']) { const e = await open({ viewport: { width: 1440, height: 820 } }, 'hour=18&' + w); ok('негодная ссылка не мешает: ' + w, (await state(e)).shut); await e.close() }
   } else {
     for (const [w, h0] of [[390, 780], [360, 700]]) for (const lang of ['ru', 'en', 'th']) {

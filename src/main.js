@@ -290,9 +290,9 @@ async function start() {
     let done = false; try { await navigator.clipboard.writeText(url); done = true } catch { const e = document.createElement('textarea'); e.value = url; e.style.cssText = 'position:fixed;opacity:0'; document.body.append(e); e.select(); try { done = document.execCommand('copy') } catch { /* покажем ссылку сами */ } e.remove() }
     done ? toast(t('copied'), 2200) : prompt(t('copyit'), url)
   }
-  const openLink = () => { const q = lamps.fromLink(qs); fromUrl(); if (!q) return; if (!qs.get('at')) ctl.look(...lamps.view(q.g)); lamps.begin(q) }
+  const openLink = () => { const q = lamps.fromLink(qs), walk = fromUrl(), show = () => { if (!qs.get('at')) ctl.look(...lamps.view(q.g)); lamps.begin(q) }; if (q) walk ? walk.then(show) : show() } // экскурсия догружается и открывает свою карточку: панель — после неё
   const fromUrl = () => {
-    const go2 = guide.fromLink(qs); if (go2) { const a = (qs.get('at') || '').split(',').map(Number), own = a.length === 5 && a.every(Number.isFinite); if (own) ctl.put(a.slice(0, 3), a[3], a[4], qs.get('mode') === 'walk' ? 'walk' : 'fly'); guide.begin(...go2, own ? 'stay' : 'set').catch(guide.oops); return }
+    const go2 = guide.fromLink(qs); if (go2) { const a = (qs.get('at') || '').split(',').map(Number), own = a.length === 5 && a.every(Number.isFinite); if (own) ctl.put(a.slice(0, 3), a[3], a[4], qs.get('mode') === 'walk' ? 'walk' : 'fly'); return guide.begin(...go2, own ? 'stay' : 'set').catch(guide.oops) }
     const at5 = (qs.get('at') || '').split(',').map(Number), s = tales.spots.find((v) => v.id === qs.get('find')), full = at5.length === 5 && at5.every(Number.isFinite), near = (v) => (full ? Math.hypot(v.x - at5[0], v.z - at5[2]) : 0)
     // Одинаковых названий много: берём ближайшее к точке ссылки, а рядом с ней место с описанием важнее магазина
     const name = qs.get('place'), by = (l) => l.filter((v) => v.en === name).sort((a, b) => near(a) - near(b))[0], p = [by(all), by(shops)].filter(Boolean).sort((a, b) => Math.max(260, near(a)) - Math.max(260, near(b)))[0]
