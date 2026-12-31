@@ -3,6 +3,7 @@ import { airport } from './airport.js'
 import { engines } from './engines.js'
 import { grass } from './grass.js'
 import { U, focus, inside, freeze } from './util.js'
+import { pace } from './pace.js'
 import { loadCityData, buildHitGrid, buildRoadGrid } from './fast-data.js'
 import { mergeTempleFar, createWarmer } from './opt-scene.js'
 import { facadeArray, photoArray, stripArray, wallMaterial, roofMaterial } from './facades.js'
@@ -115,7 +116,7 @@ async function start() {
   const rfTex = photoArray([I.tile_dark, I.tile_clay, I.metal, I.concrete])
   const wallM = wallMaterial(facTex)
   const roofM = roofMaterial(rfTex)
-  r.initTexture(facTex); r.initTexture(rfTex)
+  r.initTexture(facTex); r.initTexture(rfTex); r.initTexture(U.relief.value)
   for (const n of names) delete I[n]
   await yieldFrame()
   const chunks = new Chunks()
@@ -332,8 +333,8 @@ async function start() {
   }
   canvas.addEventListener('webglcontextrestored', () => location.reload())
   // ── Кадр ──
-  const size = () => { const w = shooting ? 1600 : Math.max(1, innerWidth), h = shooting ? 900 : Math.max(1, innerHeight), k = shooting ? 1 : Math.min(devicePixelRatio, scale); r.setPixelRatio(k); r.setSize(w, h, !shooting); cam.aspect = w / h; cam.updateProjectionMatrix(); post.resize(Math.round(w * k), Math.round(h * k)) }
-  let scale = Math.min(1.5, devicePixelRatio || 1), slow = 0.016, calmT = 0, fails = 0, drops = 0; const cap = scale; addEventListener('resize', size); size()
+  const size = () => { const w = shooting ? 1600 : Math.max(1, innerWidth), h = shooting ? 900 : Math.max(1, innerHeight), k = shooting ? 1 : Math.min(devicePixelRatio, gear.scale); r.setPixelRatio(k); r.setSize(w, h, !shooting); cam.aspect = w / h; cam.updateProjectionMatrix(); post.resize(Math.round(w * k), Math.round(h * k)) }
+  let slow = 0.016; const gear = pace(Math.min(1.5, devicePixelRatio || 1)); addEventListener('resize', size); size()
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, ground0 = new T.Vector3(), lastS = new T.Vector3(1e9, 0, 0), prevEye = new T.Vector3(1e9, 0, 0); let lastR = 0
   let shade = null, glass = null, lake = null
   function frame(dt, t) {
@@ -392,7 +393,11 @@ async function start() {
     if (++tick % (movedMini ? 3 : 10) === 0) { mpx = cam.position.x; mpz = cam.position.z; myaw = ctl.yaw; plan.drawMini() }
     if (tick % 20 === 0) { if (shown && !shown.story && !ctl.busy() && Math.hypot(shown.x - cam.position.x, shown.z - cam.position.z) > 260) hideCard(); const n = cam.position.y < 260 ? streetAt(cam.position.x, cam.position.z) : ''; if (n !== place) $('#where').textContent = place = n }
     slow = slow * 0.97 + dt * 0.03
-    if (now - T0 > 4000) { if (slow > 0.034 && glass.on && glass.near < 170) { glass.on = false; slow = 0.016; calmT = now } else if (slow > 0.034 && scale <= 1 && post.uniforms.look.value && post.uniforms.nooks.value) { nooks(0); drops++; slow = 0.016; calmT = now } else if (slow > 0.034 && scale > 0.75) { scale = Math.max(0.75, scale - 0.25); fails++; slow = 0.016; calmT = now; size() } else if (slow < 0.02 && scale < cap && fails < 3 && now - calmT > 10000) { scale = Math.min(cap, scale + 0.25); calmT = now; size() } else if (slow < 0.02 && !post.uniforms.nooks.value && drops < 3 && now - calmT > 10000) { nooks(1); calmT = now } }
+    if (now - T0 > 4000) {
+      const u = post.uniforms, a = gear.step(slow, now, { mirror: glass.on && glass.near < 170, look: u.look.value, nooks: u.nooks.value })
+      if (a === 'mirror') glass.on = false; else if (a === 'dark') nooks(0); else if (a === 'shade') nooks(1); else if (a === 'size') size()
+      if (a) slow = 0.016
+    }
   }
   requestAnimationFrame(loop)
   Object.assign(window, { cm: { glass, shade, shops7, pins, guide, setLook, relief: (v) => { U.look.value = v; need = 3 }, nooks, look: () => ({ look: post.uniforms.look.value, nooks: post.uniforms.nooks.value, depth: post.raw.resolveDepthBuffer }), late: U.late, ny, setParty, st, port, roar, turf, detail, boards: sg.all, ray: () => new T.Raycaster(), tales, level, lots, tall, holy, folk, weather: sky_, setWeather, cars, cam, ctl, scene, r, setHour, go, hit, wall, onRoad, map: plan, openMap, city, all, setLang } })

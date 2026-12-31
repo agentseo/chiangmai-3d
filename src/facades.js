@@ -146,7 +146,7 @@ export function roofMaterial(tex) {
  roughnessFactor=(l>1.5&&l<2.5?.5:mix(.88,sl.z+.2,rk))*(1.-.55*wet);diffuseColor.rgb*=1.-.28*wet;`,
       // Оси рисунка на скате — из производных: крыши повёрнуты как угодно
       normal_fragment_maps: `#include <normal_fragment_maps>
- if(rk>.01){vec3 e=-vViewPosition,a=cross(dFdy(e),normal),b=cross(normal,dFdx(e)),tu=a*rx.x+b*ry.x,tv=a*rx.y+b*ry.y;float m=max(dot(tu,tu),dot(tv,tv));if(m>0.)normal=normalize(normal+(tu*sl.x-tv*sl.y)*inversesqrt(m)*faceDirection*rk);}`,
+ vec3 ex=dFdx(-vViewPosition),ey=dFdy(-vViewPosition);if(rk>.01){vec3 a=cross(ey,normal),b=cross(normal,ex),tu=a*rx.x+b*ry.x,tv=a*rx.y+b*ry.y;float m=max(dot(tu,tu),dot(tv,tv));if(m>0.)normal=normalize(normal+(tu*sl.x-tv*sl.y)*inversesqrt(m)*faceDirection*rk);}`,
     },
   })
 }

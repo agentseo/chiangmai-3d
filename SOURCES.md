@@ -32,6 +32,7 @@
 | Пальма | [evolveduk](https://sketchfab.com/3d-models/coconut-palm-26e787f2ff2e4c0fb004c3b0210805a3), через Objaverse; превращена в плоские картинки | CC BY 4.0 |
 | Дерево island_tree_02, небо belfast_sunset_puresky | Poly Haven | CC0 |
 | Черепица, профлист, бетон, асфальт, брусчатка, трава, кирпич, доски, штукатурка | ambientCG | CC0 |
+| Приём «тень в углах» в `src/post.js` (основа формулы) | [openburg](https://github.com/MichaelKokin/openburg), текст лицензии в `docs/licenses/openburg.txt` | MIT |
 | Рельеф `web/tex/relief.jpg` (собран `tools/relief.py`): Asphalt033, PavingStones092, RoofingTiles013A и 012A, CorrugatedSteel007A, Plaster003; кирпич — высота по цвету своей же текстуры | [ambientCG](https://ambientcg.com) | CC0 |
 
 ## Что придумано и почему
