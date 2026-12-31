@@ -89,7 +89,9 @@ export function viharn(parts, buf, [xd, zd, wd, dd, am, hd, name = '', K = {}], 
   if (!small && !up) { const f = L * (L > 22 ? 0.6 : 0.5); for (let i = 0; i < 4; i++) put(brick(f + 0.6 + i * 0.4, base * (1 - (i + 1) / 5) / 2 + 0.01, 0, 0.42, base * (1 - (i + 0.2) / 5), D * 0.34, 0xe0d6c4)); for (const s of [-1, 1]) raw(naga(P(f, base * 0.9, s * D * 0.19), P(f + 2.6, 0.1, s * D * 0.19), 0.17, K.s ?? (K.r ? 0xcf9a38 : lai ? 0xc9c2b2 : trim === GOLD ? 0xcf9a38 : 0x3d7a56))); if (L > 22) for (const s of [-1, 1]) raw(lion(P, f + 3.4, s * D * 0.3, 0.85)) }
 }
 const LEAF = new T.OctahedronGeometry(1, 0)
-const sq = (r, y0, y1, r2 = r) => ({ geo: new T.CylinderGeometry(r2 * Math.SQRT2, r * Math.SQRT2, y1 - y0, 4, 1).rotateY(pi / 4), y: (y0 + y1) / 2 })
+// Грани плоские: со сглаженными нормалями цилиндра свет на углах скруглялся, а кирпич брался не с той стороны и тянулся чёрточками
+const flat = (g) => { const q = g.toNonIndexed(); g.dispose(); q.computeVertexNormals(); return q }
+const sq = (r, y0, y1, r2 = r) => ({ geo: flat(new T.CylinderGeometry(r2 * Math.SQRT2, r * Math.SQRT2, y1 - y0, 4, 1).rotateY(pi / 4)), y: (y0 + y1) / 2 })
 export const chediHeight = ([, , sd, hd, , name, , look]) => (look?.h ? look.h : /Chedi Luang/.test(name) ? 60 : Math.max((hd / 10) * 1.25, (sd / 10) * (sd < 90 ? 1.9 : 1.55)))
 export function chedi(parts, [xd, zd, sd, hd, am, name, ruin, look], seed) {
   const X = xd / 10, Z = zd / 10, S = sd / 10, r = dice(seed + 31), a = am / 1000, s = S / 2, H = chediHeight([xd, zd, sd, hd, 0, '', 0, look]), pick = { half: 0, gold: 1, white: 3 }[look?.c]
