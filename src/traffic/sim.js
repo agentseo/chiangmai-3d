@@ -13,7 +13,7 @@ export function sim(net, zs, R, count, rnd) {
   const { len, L, tail: END, wide, ptOff, pts, n: lanes, one, in: IN, out: OUT, halt, sig, inner, live, succOff, succ, from, turn, soft, clear: gone, enter, feedOff, feed, hitOff, hit, giveOff, give, rowOff, phases, k: cls, W, gaps } = net, N = count, F = (v = 0) => new Float32Array(N).fill(v), I = (v = 0) => new Int32Array(N).fill(v)
   const s = F(), v = F(), acc = F(), size = F(), eager = F(), want = I(), edge = I(-1), row = I(), conn = I(-1), hold = I(-1), past = I(-1), ahead = I(-1), behind = I(-1), zone = I(), kind = new Uint8Array(N), calm = F(), since = F(), wake = F(), shift = F(), born = F(), came = I(-1), side0 = F(), wob = F(), X = F(), Y = F(-999), Z = F(), yaw = F(), tilt = F(), spin = new Uint8Array(N), fresh = new Uint8Array(N)
   const head = new Int32Array(rowOff[net.nE]).fill(-1), tail = new Int32Array(rowOff[net.nE]).fill(-1), busy = new Int16Array(net.nC), bound = new Float32Array(rowOff[net.nE]), slot = I(), slot0 = I(), beg = new Float32Array(net.nC).fill(-9), light = new Uint8Array(phases.length), left = new Float32Array(phases.length), dawn = new Float32Array(net.nC).fill(-9), rear = new Int16Array(net.nC), stuck = new Float32Array(net.nC).fill(-9), crawl = F(), stay = F(), pace = F()
-  const st = { t: 0, done: 0, active: 0, gone: 0, want: count, eye: null, jump: true }
+  const gate = new Uint32Array(net.nE), st = { rule: null, t: 0, done: 0, active: 0, gone: 0, want: count, eye: null, jump: true }
   for (let i = 0; i < N; i++) { const j = kindOf(i); kind[i] = j; size[i] = KINDS[j][1]; eager[i] = 0.85 + rnd() * 0.3; calm[i] = 3 + rnd() * 4; wob[i] = j ? 0 : (rnd() - 0.5) * 0.6 } // wob — свой след байка в ряду, метры
   const cum = []; zs.reduce((a, z, i) => (cum[i] = a + z.w), 0); const pickZone = () => { const q = rnd() * cum.at(-1); let a = 0, b = cum.length - 1; while (a < b) { const m = (a + b) >> 1; cum[m] < q ? (a = m + 1) : (b = m) } return a }
   // ── Очередь ряда: список от передней к задней ──
@@ -71,10 +71,12 @@ export function sim(net, zs, R, count, rnd) {
   // Едет ли машина, стоящая на улице chain[n], по всей цепочке до встречного пути chain[0]
   const comes = (a, n) => { if (conn[a] !== chain[n]) return false; const z = R.next[zone[a]]; while (n--) { const e = from[chain[n]]; if (z[e] === 255 || succOff[e] + z[e] !== chain[n]) return false } return true }
   // base — метров от начала улицы chain[n] до места пересечения, T — сколько секунд нужно, live — считать только тех, кто на ходу
+  // Светофор мигает, и поворачивающий ждёт почти минуту: все, кто успевает встать перед линией, его пропустят (beg), их не считаем. plea — метров от места пересечения назад до линии; −1 — не просит
+  let plea = -1
   const met = (n, base, T, live) => {
     const f = from[chain[n]], g = sig[f], bar = len[f] - halt[f], vm = SPEED[cls[f]] * TOP
     for (let l = rowOff[f]; l < rowOff[f + 1]; l++) for (let a = head[l]; a >= 0; a = behind[a]) {
-      const D = base - s[a] - size[a] / 2; if (D > vm * T) break; if ((live && v[a] < 4) || !comes(a, n)) continue
+      const D = base - s[a] - size[a] / 2; if (D > vm * T) break; if ((live && v[a] < 4) || !comes(a, n)) continue; if (plea >= 0 && hold[a] < 0 && v[a] * v[a] < 5 * (D - plea)) continue
       const u = v[a], w = Math.max(u, SPEED[cls[f]] * eager[a]), q = kind[a] ? 1.6 : 2.4, da = (w * w - u * u) / (2 * q); const t = D <= 0 ? 0 : D < da ? (Math.sqrt(u * u + 2 * q * D) - u) / q : (w - u) / q + (D - da) / w
       if (g >= 0 && s[a] + size[a] / 2 < bar && (!light[g] || (light[g] < 2 && u < 4))) continue // перед красным и так тормозит, а включат зелёный — подождёт (dawn)
       if (t < T) return true
@@ -85,8 +87,8 @@ export function sim(net, zs, R, count, rnd) {
   const meets = (i, q) => {
     const o = hit[q], u = v[i], a = kind[i] ? 1.6 : 2.4, D = len[edge[i]] + gone[q] - s[i] + size[i] / 2, da = Math.max(0, 16 - u * u) / (2 * a)
     const T = (u >= 4 ? D / 4 : D < da ? (Math.sqrt(u * u + 2 * a * D) - u) / a : (4 - u) / a + (D - da) / 4) * 1.05 + (soft[q] === 3 ? 3.5 : 1) // на повороте не быстрее 4 м/с; у обычной брони (3) встречный должен успеть увидеть, что путь свободен
-    chain[0] = o; if (met(0, len[from[o]] + enter[q], T, soft[q] === 3)) return true
-    if (!light[sig[from[o]]]) dawn[conn[i]] = st.t + T; return false
+    plea = since[i] > 45 && light[sig[edge[i]]] === 3 ? enter[q] + halt[from[o]] : -1; chain[0] = o; if (met(0, len[from[o]] + enter[q], T, soft[q] === 3)) return true
+    if (!light[sig[from[o]]] || plea >= 0) dawn[conn[i]] = st.t + T; return false
   }
   const tardy = (i, d) => { const e = edge[i]; return (ahead[i] >= 0 && v[ahead[i]] < 4 ? 5 : 3) + Math.sqrt((2 * (d + halt[e] - OUT[e] + 2)) / 1.2) > left[sig[e]] + YELLOW }
   // Пускает ли перекрёсток: свет, место за ним, занятые пути, кому уступить
@@ -97,7 +99,7 @@ export function sim(net, zs, R, count, rnd) {
     if (g >= 0 && light[g] === 2 && v[i] < 4 && tardy(i, d)) return false
     if (!inner[e] && (g >= 0 || hitOff[c + 1] > hitOff[c]) && !room(i)) return false
     // Кто-то ждёт просвета почти минуту — едущие по главной его впускают, если успевают спокойно затормозить
-    const asks = since[i] > 45; if (g < 0 && !asks && v[i] * v[i] < 5 * d) for (let q = hitOff[c]; q < hitOff[c + 1]; q++) if (beg[hit[q]] > st.t) return false
+    const asks = since[i] > 45; if ((g < 0 || light[g] === 3) && !asks && v[i] * v[i] < 5 * d) for (let q = hitOff[c]; q < hitOff[c + 1]; q++) if (beg[hit[q]] > st.t) return false
     if (asks) beg[c] = st.t + 0.6
     // Встречные вместе: правый поворот ищет просвет, прямой на ходу едет — его время уже учли. Ждёт, только если поворачивающий застрял, начал до нашего зелёного или сам ещё стоит
     for (let q = hitOff[c]; q < hitOff[c + 1]; q++) { const o = hit[q], w = soft[q]; if (!w || w === 3 ? busy[o] > 0 : w === 1 ? stuck[o] > st.t - 0.3 || ((v[i] < 4 || dawn[o] > st.t) && busy[o] > 0) : rear[o] > 0) return false }
@@ -140,7 +142,7 @@ export function sim(net, zs, R, count, rnd) {
   let turnNo = 0
   const step = (DT = 0.1, at = st.t + DT, budget = 500) => {
     st.t = at; turnNo++; const t = st.t, think = Math.max(1, Math.round(0.5 / DT)), slow = think * 10, ease = Math.exp(-0.73 * DT), dart = Math.exp(-1.4 * DT)
-    for (let p = 0; p < phases.length; p++) { light[p] = lightOf(phases[p], t); left[p] = light[p] ? leftOf(phases[p], t) : 0 }
+    for (let p = 0; p < phases.length; p++) { light[p] = lightOf(phases[p], t); left[p] = light[p] ? leftOf(phases[p], t) : 0 } st.rule?.(DT, t)
     // 1. Кто как разгоняется — по положениям прошлого шага
     for (let i = 0; i < N; i++) {
       const e = edge[i]; if (e < 0) continue
@@ -194,7 +196,7 @@ export function sim(net, zs, R, count, rnd) {
         const c = conn[i]; const L1 = len[e] - END[e], on = land(c); if (c < 0) { s[i] = L1 - 0.01; v[i] = 0; break }
         // Два ряда сливаются в один: кто въехал вторым, ждёт на краю, а не встаёт в чужой кузов
         { const q = tail[rowOff[succ[c]] + onto(c, row[i])]; if (q >= 0 && q !== i && s[q] - (size[q] + size[i]) / 2 < s[i] - L1 + on) { s[i] = L1 - 0.01; v[i] = Math.min(v[i], v[q]); break } } R.time[e] += (Math.min(600, t - born[i]) - R.time[e]) * 0.08; born[i] = t
-        const r = onto(c, row[i]), rest = s[i] - L1 + on; side0[i] = across(e, lat(e, row[i]) - shift[i]) + sway(i, e, row[i]); shift[i] = 0; if (END[e] > 0) (spin[i] = 1), (came[i] = -1); else came[i] = c; drop(i); clear(i); if (hold[i] === c) (past[i] = c), rear[c]++, (slot0[i] = slot[i]), (hold[i] = -1); else release(i); e = succ[c]; s[i] = rest; put(i, e, r); route(i)
+        const r = onto(c, row[i]), rest = s[i] - L1 + on; side0[i] = across(e, lat(e, row[i]) - shift[i]) + sway(i, e, row[i]); shift[i] = 0; if (END[e] > 0) (spin[i] = 1), (came[i] = -1); else came[i] = c; drop(i); clear(i); gate[e]++; if (hold[i] === c) (past[i] = c), rear[c]++, (slot0[i] = slot[i]), (hold[i] = -1); else release(i); e = succ[c]; s[i] = rest; put(i, e, r); route(i)
         // Приехали: цель — одна из улиц зоны
         let end = false; const q = zs[zone[i]].ends; for (let j = 0; j < q.length; j++) if (q[j] === e) end = true; if (end) { st.done++; if (st.active > st.want && far(e, rest)) { leave(i, 1 + rnd() * 5); break } trip(i) }
       }
@@ -230,5 +232,5 @@ export function sim(net, zs, R, count, rnd) {
   const crowd = (n, now) => { st.want = Math.min(N, n); if (!now) return; st.jump = true; for (let i = N - 1; i >= 0 && st.active > st.want; i--) if (edge[i] >= 0) leave(i, 0) }
   // Переставить часы, не проживая этого времени: никто не «ехал» эти минуты, иначе вся сеть разом сочла бы свои улицы забитыми
   const skip = (to) => { const d = to - st.t; st.t = to; for (let i = 0; i < N; i++) { born[i] += d; wake[i] += d; stay[i] += d } for (let c = 0; c < beg.length; c++) { beg[c] += d; stuck[c] += d; dawn[c] += d } }
-  return { step, place, crowd, skip, born, X, Y, Z, yaw, tilt, st, light, s, v, edge, row, kind, size, since, hold, past, ahead, behind, head, tail, busy, bound, conn, count: N, live }
+  return { gate, left, zone, lasts: (p, t) => leftOf(phases[p], t), step, place, crowd, skip, born, X, Y, Z, yaw, tilt, st, light, s, v, edge, row, kind, size, since, hold, past, ahead, behind, head, tail, busy, bound, conn, count: N, live }
 }

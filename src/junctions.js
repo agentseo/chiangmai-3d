@@ -65,7 +65,7 @@ export function junctions(roads, points) {
       const g = phases.find((q) => q[0] === b), [p, q] = b.k < f[0].k ? [g, f] : [f, g]; plan.push({ f: p, at: cycle, len: OWN + C }, { f: q, at: cycle + OWN, len: C + YELLOW + OWN }); cycle += 2 * OWN + C + 2 * YELLOW + pause }
     const shift = Math.abs(Math.round(set[0].x * 7 + set[0].z * 13)) % Math.round(cycle), group = { x: set.reduce((s, q) => s + q.x, 0) / set.length, z: set.reduce((s, q) => s + q.z, 0) / set.length, n: phases.length, cycle, shift, arms: go, mine, outer: outer(), mates }; groups.push(group)
     for (const a of all) Object.assign(stop.get(a.key), { sig: 1, line: a.comes ? 1 : 0 })
-    plan.forEach(({ f, at, len }, i) => f.forEach((a) => { const w = { i, cycle, shift, at, len }; stop.get(a.key).phase = w; stop.get(a.key).mate = mates.get(a)?.key; a.phase = w
+    plan.forEach(({ f, at, len }, i) => f.forEach((a) => { const w = { i, group: groups.length - 1, cycle, shift, at, len }; stop.get(a.key).phase = w; stop.get(a.key).mate = mates.get(a)?.key; a.phase = w
       pole(a, a.edge + LINE, w) }))
   }
   // ── Пешеходные светофоры ── две фазы: едут машины, потом идут люди. Зебра одна, её рисует более длинный подъезд; на коротком только стоп-линия
@@ -74,7 +74,7 @@ export function junctions(roads, points) {
     const all = list.filter((a) => a.ped === c), go = [], bad = []
     for (const v of c.nodes) { const l = all.filter((a) => a.node === dm(v) && a.comes && a.k <= 4 && a.flat).sort((p, q) => q.len - p.len); if (!l.length || l.length > 2) bad.push(`${v}: подъездов ${l.length}`); l.forEach((a, i) => { const halt = NEAR + (i ? SHORT + 0.9 : HALT); a.len > halt + (i ? 2 : 3) ? go.push([a, i ? 2 : 1, halt]) : bad.push(`${v}: подъезд ${a.len.toFixed(1)} м`) }) }
     if (bad.length) { missed.push(...bad); continue }
-    const walk = Math.ceil((2 * Math.max(...go.map(([a]) => a.hw))) / 1.2) + 4, cycle = c.go + YELLOW + 2 + walk + 2, phase = { i: 0, cycle, shift: Math.abs(Math.round(go[0][0].x * 7 + go[0][0].z * 13)) % cycle, at: 0, len: c.go }
+    const walk = Math.ceil((2 * Math.max(...go.map(([a]) => a.hw))) / 1.2) + 4, cycle = c.go + YELLOW + 2 + walk + 2, phase = { i: 0, group: -1, cycle, shift: Math.abs(Math.round(go[0][0].x * 7 + go[0][0].z * 13)) % cycle, at: 0, len: c.go }
     for (const [a, line, halt] of go) { Object.assign(stop.get(a.key), { sig: 1, line, halt, phase }); a.phase = phase; a.line = line; a.bar = line > 1 ? NEAR + SHORT : a.edge + LINE; pole(a, a.bar, phase) }
     walks.push({ x: go[0][0].x, z: go[0][0].z, cycle, walk, arms: go.map(([a]) => a), nodes: c.nodes.map(dm) })
   }

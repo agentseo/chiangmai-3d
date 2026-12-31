@@ -31,7 +31,7 @@ export function buildNet(city) {
   const P = plain(city.roads), X = junctions(P, city.furn.traffic_signals), arms = X.arms ? armsOf(P) : null, ids = new Map(), id = (k) => ids.get(k) ?? (ids.set(k, ids.size), ids.size - 1), E = [], phases = [], phaseId = new Map()
   // Пешеходный переход режет улицу так же, как перекрёсток
   const cuts = new Map(arms); for (const w of X.walks) for (const n of w.nodes) cuts.set(n, 9)
-  const phase = (p) => { if (!p) return -1; const k = `${p.cycle}|${p.shift}|${p.at}|${p.len}`; if (!phaseId.has(k)) phaseId.set(k, phases.push({ cycle: p.cycle, shift: p.shift, at: p.at, len: p.len }) - 1); return phaseId.get(k) }
+  const phase = (p) => { if (!p) return -1; const k = `${p.group}|${p.cycle}|${p.shift}|${p.at}|${p.len}`; if (!phaseId.has(k)) phaseId.set(k, phases.push({ group: p.group, i: p.i, cycle: p.cycle, shift: p.shift, at: p.at, len: p.len }) - 1); return phaseId.get(k) }
   for (const [k, wd, kind, , pd, one, n0, yd, W0, nf] of city.roads) {
     if (k > 5) continue
     const np = pd.length >> 1, n = n0 || 1

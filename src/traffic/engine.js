@@ -1,6 +1,7 @@
 // Модель движения для сцены: в браузере считает отдельный поток, в проверках (Node) — прямо здесь, теми же правилами.
 import { buildNet, SPEED } from './net.js'
 import { zones, routes } from './routes.js'
+import { signals } from './signals.js'
 import { sim, DT, KINDS, STRIDE, kindOf } from './sim.js'
 export { KINDS, kindOf }
 // Машин в час пик и доля по часам. Подобрано под TomTom за 2025 год: на крупных улицах утром 24,3 км/ч, вечером 20,2, ночью 37–38 (tools/traffic.mjs night, morning, evening).
@@ -16,8 +17,8 @@ export function build(city, count, want, t, warm = 60) {
   const [X0, Z0, X1, Z1] = city.box, base = (e, x, z) => net.len[e] / 60 + (shops.get(key(x, z)) || 0) * 0.3, gate = (e, x, z) => net.k[e] <= 2 && Math.min(x - X0, X1 - x, z - Z0, Z1 - z) < 300, all = [0, 0]
   for (let e = 0; e < net.nE; e++) if (net.live[e] && !net.inner[e] && net.len[e] > 14) { const p = ((net.ptOff[e] + net.ptOff[e + 1]) >> 1) * 4, x = net.pts[p], z = net.pts[p + 1]; all[0] += base(e, x, z); if (gate(e, x, z)) all[1] += net.len[e] }
   const zs = zones(net, (e, x, z) => base(e, x, z) + (gate(e, x, z) ? (net.len[e] / all[1]) * all[0] * 0.33 : 0), rnd), R = routes(net, zs); R.all()
-  const S = sim(net, zs, R, count, rnd); S.crowd(want, true); S.skip(t - warm); const H = heat(net, S); for (let i = 0; i < warm / DT; i++) S.step(DT), H.note(); S.skip(t)
-  return { S, net, R, H }
+  const S = sim(net, zs, R, count, rnd); S.crowd(want, true); S.skip(t - warm); const H = heat(net, S), C = signals(net, S, R); S.st.rule = C.step; for (let i = 0; i < warm / DT; i++) S.step(DT), H.note(); S.skip(t)
+  return { S, net, R, H, C }
 }
 // ── Скорость на улицах для карты ── Отрезки улицы между перекрёстками собираем в куски до 200 м, считая от светофора назад (отрезок длиннее 200 м остаётся целым): иначе короткий отрезок у стоп-линии красный всегда, а в длинном очередь не видна
 export function heat(net, S) {
