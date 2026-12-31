@@ -204,7 +204,9 @@ async function start() {
   // ── Камера ──
   // Новая картинка: тени в углах, кривая AgX, отскок света. Прежняя — ?look=old
   // Медленно даже при чёткости 1: тень в углах выключается раньше, чем картинка станет мельче экрана
-  const nooks = (v) => { post.uniforms.nooks.value = v; post.raw.resolveDepthBuffer = !!(v && post.uniforms.look.value); need = 3 }
+  // Простые фигуры вместо одетых: прежний вид или самая слабая ступень качества
+  const thrift = () => { const u = post.uniforms; folk.plain = !u.look.value || (!u.nooks.value && gear.scale <= 0.75 && (gear.drops > 0 || gear.scale < gear.cap)) }
+  const nooks = (v) => { post.uniforms.nooks.value = v; post.raw.resolveDepthBuffer = !!(v && post.uniforms.look.value); need = 3; thrift() }
   const setLook = (v) => { post.uniforms.look.value = +v; U.look.value = v ? 1 : 0; nooks(post.uniforms.nooks.value); air.look = v ? 1 : 0; air.set(hour); need = 3 }
   let need = 3, hour = startHour, crowdT = 0, crowd = Math.round(RUSH * crowdAt(startHour)), hintT = 0, toastT = 0
   const gait = () => { const w = document.body.dataset.mode === 'walk'; $('#gait span').textContent = t(w ? 'fly' : 'walk'); $('#up').setAttribute('aria-label', t(w ? 'jump' : 'up')) }; onLang(gait); gait()
@@ -384,6 +386,12 @@ async function start() {
   const warmer = createWarmer(r, scene, cam, post.raw)
   if (!shooting) await warmer.warmVisible()
   bar(0.97, ''); await yieldFrame(); frame(0.016, 0); bar(1, ''); document.body.classList.add('ready'); if (!shooting) visits(cur())
+  // Одетые прохожие: только когда город уже открыт. Не пришли — остаются простые фигуры
+  const dressed = () => { if (navigator.connection?.saveData || !post.uniforms.look.value) return; import('./folk.js').then((m) => m.folk(scene, matchMedia('(pointer: coarse)').matches ? 10 : 24)).then(async (w) => {
+    // Шейдеры собираем заранее, модель при этом скрыта: иначе ближайший кадр ждал бы сборку
+    const q = w.list[0].im, was = r.getRenderTarget(); r.setRenderTarget(post.raw); const a = r.compileAsync(q, cam, scene); q.material = q.customDepthMaterial; const d = r.compileAsync(q, cam, scene); q.material = w.mat; r.setRenderTarget(was); await Promise.all([a, d])
+    for (const { im } of w.list) shade.add(im); folk.dress(w) }).catch((e) => console.warn('прохожие остались простыми:', e.message)) }
+  if (!shooting) (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(dressed, { timeout: 6000 })
   if (shooting) { await loadScan(); return shots() }
   let last = performance.now(), T0 = last, tick = 0, place = '', mpx = 1e9, mpz = 0, myaw = 0
   const loop = (now) => {
@@ -398,7 +406,7 @@ async function start() {
     if (now - T0 > 4000) {
       const u = post.uniforms, a = gear.step(slow, now, { mirror: glass.on && glass.near < 170, look: u.look.value, nooks: u.nooks.value })
       if (a === 'mirror') glass.on = false; else if (a === 'dark') nooks(0); else if (a === 'shade') nooks(1); else if (a === 'size') size()
-      if (a) slow = 0.016
+      if (a) { slow = 0.016; thrift() }
     }
   }
   requestAnimationFrame(loop)

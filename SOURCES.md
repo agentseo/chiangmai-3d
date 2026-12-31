@@ -33,6 +33,7 @@
 | Дерево island_tree_02, небо belfast_sunset_puresky | Poly Haven | CC0 |
 | Черепица, профлист, бетон, асфальт, брусчатка, трава, кирпич, доски, штукатурка | ambientCG | CC0 |
 | Приём «тень в углах» в `src/post.js` (основа формулы) | [openburg](https://github.com/MichaelKokin/openburg), текст лицензии в `docs/licenses/openburg.txt` | MIT |
+| Прохожие вблизи: `web/people.bin`, `web/tex/people.webp` (собраны `tools/people.py` и `tools/people.mjs`): Female_Adult 03, 08, 12, 17, Male_Adult 01, 09, 11, 16 и походка walk_neutral; сетки упрощены, скелет сведён к 22 костям; тайской внешности в наборе почти нет | [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) | MIT, `docs/licenses/rocketbox.txt` |
 | Рельеф `web/tex/relief.jpg` (собран `tools/relief.py`): Asphalt033, PavingStones092, RoofingTiles013A и 012A, CorrugatedSteel007A, Plaster003; кирпич — высота по цвету своей же текстуры | [ambientCG](https://ambientcg.com) | CC0 |
 
 ## Что придумано и почему

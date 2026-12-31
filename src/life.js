@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { merge, brick, glow, dice, lod, mat4, writeMat4, sphereInFrustum, patch, U, NOISE, pi, lathe, painted, live, freeze } from './util.js'
 import { walker } from './body.js'
+import { FAR as NIGH, KEEP } from './folk.js'
 import { pairs, big } from './city.js'
 import { junctions, plain, lightOf, leftOf } from './junctions.js'
 import { KINDS, kindOf, local, remote } from './traffic/engine.js'
@@ -242,17 +243,20 @@ export function people(scene, city, blocked, level, count = 140) {
   const geo2 = part([[brick(0, 1.17, 0, 0.4, 0.66, 0.26, 0xffffff), 0], [brick(0, 1.65, 0, 0.22, 0.27, 0.23, 0x6b4a38), 0], ...[-1, 1].map((s) => [brick(s * 0.09, 0.45, 0, 0.13, 0.85, 0.15, 0x2c3442), s])]), im2 = live(new T.InstancedMesh(geo2, m, count)); im2.name = 'people2'; im2.frustumCulled = false; im2.castShadow = true; im2.instanceColor = new T.InstancedBufferAttribute(new Float32Array(count * 3), 3).setUsage(T.DynamicDrawUsage); scene.add(im2)
   const im = new T.InstancedMesh(geo, m, count), list = [], S = [0xe9e4da, 0x7a9cc0, 0xc26a5a, 0x3c4656, 0xe2b45c, 0x6fa287, 0xb98fb8, 0xf2f2ee]; im.name = 'people'; im.frustumCulled = false; im.castShadow = true; im.instanceColor = new T.InstancedBufferAttribute(new Float32Array(count * 3), 3)
   for (let i = 0; i < count; i++) { const v = r() * sum; let lo = 0, hi = paths.length - 1; while (lo < hi) { const q = (lo + hi) >> 1; paths[q][0] < v ? (lo = q + 1) : (hi = q) } const [, p, ls, o] = paths[lo]; list.push({ p, ls, o: (o + (r() - 0.5) * 1.4) * (r() < 0.5 ? 1 : -1), s: r() * ls.at(-1), v: (0.9 + r() * 0.6) * (r() < 0.5 ? 1 : -1), h: 0.9 + r() * 0.15 }); const tone = new T.Color(S[(r() * S.length) | 0]); list.at(-1).c = tone.toArray() }
-  const um = new T.InstancedMesh(merge([{ geo: new T.ConeGeometry(0.56, 0.26, 8, 1, true), y: 2.02, x: 0.16, c: 0xffffff }, brick(0.16, 1.55, 0.06, 0.025, 0.95, 0.025, 0x2a2a2a)]), painted('umb', { paint: true, roughness: 0.6 }), count); um.frustumCulled = false; um.castShadow = true; um.visible = false; um.instanceColor = new T.InstancedBufferAttribute(new Float32Array(count * 3), 3); for (let i = 0; i < count; i++) list[i].u = new T.Color([0xc22f35, 0x1f3f6e, 0x23262b, 0xe0b23a, 0x2f7d6a, 0xe7e2d6, 0x8a4f9e][(r() * 7) | 0]).toArray(); scene.add(um)
+  const um = new T.InstancedMesh(merge([{ geo: new T.ConeGeometry(0.56, 0.26, 8, 1, true), y: 2.02, x: 0.16, z: 0.2, c: 0xffffff }, brick(0.16, 1.55, 0.2, 0.025, 0.95, 0.025, 0x2a2a2a)]), painted('umb', { paint: true, roughness: 0.6 }), count); um.frustumCulled = false; um.castShadow = true; um.visible = false; um.instanceColor = new T.InstancedBufferAttribute(new Float32Array(count * 3), 3); for (let i = 0; i < count; i++) list[i].u = new T.Color([0xc22f35, 0x1f3f6e, 0x23262b, 0xe0b23a, 0x2f7d6a, 0xe7e2d6, 0x8a4f9e][(r() * 7) | 0]).toArray(); scene.add(um)
   scene.add(live(im)); live(um)
   const cell = new Map(); for (const q of paths) { const [, p, ls] = q; for (let i = 0; i < p.length; i++) { const k = Math.floor(p[i][0] / 120) + ':' + Math.floor(p[i][1] / 120), a = cell.get(k) || cell.set(k, []).get(k); if (a.at(-1)?.[0] !== q) a.push([q, ls[i]]) } }
-  const back = (c, e) => { for (let t = 0; t < 6; t++) { const a = Math.random() * 6.283, d = 25 + Math.random() * 160, l = cell.get(Math.floor((e.x + Math.cos(a) * d) / 120) + ':' + Math.floor((e.z + Math.sin(a) * d) / 120)); if (!l) continue; const [q, s] = l[(Math.random() * l.length) | 0]; if (Math.random() * 1.5 > q[4]) continue; c.p = q[1]; c.ls = q[2]; c.o = (q[3] + (Math.random() - 0.5) * 1.6) * (Math.random() < 0.5 ? 1 : -1); c.s = Math.max(0, Math.min(q[2].at(-1), s + (Math.random() - 0.5) * 110)); return } }
-  let near = 0
+  const back = (c, e) => { for (let t = 0; t < 6; t++) { const a = Math.random() * 6.283, d = 25 + Math.random() * 160, l = cell.get(Math.floor((e.x + Math.cos(a) * d) / 120) + ':' + Math.floor((e.z + Math.sin(a) * d) / 120)); if (!l) continue; const [q, s] = l[(Math.random() * l.length) | 0]; if (Math.random() * 1.5 > q[4]) continue; c.p = q[1]; c.ls = q[2]; c.o = (q[3] + (Math.random() - 0.5) * 1.6) * (Math.random() < 0.5 ? 1 : -1); c.s = Math.max(0, Math.min(q[2].at(-1), s + (Math.random() - 0.5) * 110)); c.on = false; return } }
+  let near = 0, wear = null, plain = false; const close = [], byD = (p, q) => p.d - q.d
+  const figure = (w, i, c) => { const ca = w.instanceColor.array; ca[i * 3] = c.c[0]; ca[i * 3 + 1] = c.c[1]; ca[i * 3 + 2] = c.c[2]; writeMat4(w.instanceMatrix.array, i * 16, c.x, c.y, c.z, c.yaw, c.sc); return i + 1 }
   return {
-    gait,
+    gait, list, umbrella: um,
+    // Одетые модели приходят после загрузки города (folk.js); plain — слабая машина или прежний вид, снова простые фигуры
+    dress(w) { wear = w; list.forEach((c, i) => { c.m = (i * 5 + 3) % w.list.length; c.ph = (i * 0.618) % 1; c.on = false }) }, get wear() { return wear }, set plain(v) { plain = v }, get plain() { return plain },
     get near() { return near },
-    visibleCount() { return im.count + im2.count },
+    visibleCount() { return im.count + im2.count + (wear?.count || 0) },
     update(dt, eye) {
-      gait.value += dt; const most = crowd(eye.x, eye.z); let round = 0, n = 0, n2 = 0, u = 0; const low = eye.y < 160; um.visible = U.rain.value > 0.25
+      gait.value += dt; const most = crowd(eye.x, eye.z); const dress = plain ? null : wear; close.length = 0; let round = 0, n = 0, n2 = 0, u = 0; if (plain && wear?.count) { wear.start(); wear.done() } const low = eye.y < 160; um.visible = U.rain.value > 0.25
       for (let idx = 0; idx < list.length; idx++) {
         const c = list[idx]
         if (low && c.x !== undefined) { if (Math.hypot(c.x - eye.x, c.z - eye.z) <= 230) round++; else if (near < most) { back(c, eye); near++; round++ } }
@@ -260,16 +264,16 @@ export function people(scene, city, blocked, level, count = 140) {
         let i = 1; while (i < c.ls.length - 1 && c.ls[i] < c.s) i++
         const a = c.p[i - 1], b = c.p[i], l = c.ls[i] - c.ls[i - 1] || 1, t = (c.s - c.ls[i - 1]) / l, dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l, sg = Math.sign(c.v)
         const x = (c.x = a[0] + dx * l * t + dz * c.o), z = (c.z = a[1] + dz * l * t - dx * c.o), d = Math.hypot(x - eye.x, eye.y - 1, z - eye.z)
-        if (d > 190) continue
-        const w = d < 40 ? im : im2, i1 = d < 40 ? n++ : n2++
-        const ca = w.instanceColor.array; ca[i1 * 3] = c.c[0]; ca[i1 * 3 + 1] = c.c[1]; ca[i1 * 3 + 2] = c.c[2]
-        const y = 0.05 + a[2] + (b[2] - a[2]) * t, yaw = Math.atan2(dx * sg, dz * sg), sc = blocked(x, z) || level.deck(x, z) < -0.3 ? 0 : c.h
-        writeMat4(w.instanceMatrix.array, i1 * 16, x, y, z, yaw, sc)
+        if (d > 190) { c.on = false; continue }
+        const y = 0.05 + a[2] + (b[2] - a[2]) * t, yaw = Math.atan2(dx * sg, dz * sg), sc = blocked(x, z) || level.deck(x, z) < -0.3 ? 0 : c.h; c.y = y; c.yaw = yaw; c.sc = sc
+        // Рядом — кандидат в одетые: кто уже одет, держится на KEEP метров дольше
+        if (dress && sc && d < NIGH + KEEP) { c.d = c.on ? d - KEEP : d; c.ph = (c.ph + Math.abs(c.v) * dt * dress.pace(c)) % 1; close.push(c) } else { c.on = false; d < NIGH ? (n = figure(im, n, c)) : (n2 = figure(im2, n2, c)) }
         if (um.visible) {
           const ua = um.instanceColor.array; ua[u * 3] = c.u[0]; ua[u * 3 + 1] = c.u[1]; ua[u * 3 + 2] = c.u[2]
-          writeMat4(um.instanceMatrix.array, u * 16, x, y, z, yaw, sc); u++
+          writeMat4(um.instanceMatrix.array, u * 16, x, y, z, yaw, sc); c.ui = u++
         }
       }
+      if (dress) { close.sort(byD); dress.start(); dress.hold = um.visible; for (let i = 0; i < close.length; i++) { const c = close[i]; if ((c.on = i < dress.cap && c.d < NIGH)) { dress.add(c, c.x, c.y - 0.05, c.z, c.yaw); if (um.visible) writeMat4(um.instanceMatrix.array, c.ui * 16, c.x, c.y - 0.05, c.z, c.yaw, dress.umb(c)) } else if (c.d < NIGH) n = figure(im, n, c); else n2 = figure(im2, n2, c) } dress.done() }
       near = round; im.count = n; im2.count = n2; um.count = u
       for (const w of [im, im2, um]) if (w.count && (w !== um || um.visible)) {
         w.instanceMatrix.clearUpdateRanges(); w.instanceMatrix.addUpdateRange(0, w.count * 16); w.instanceMatrix.needsUpdate = true

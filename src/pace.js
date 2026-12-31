@@ -2,7 +2,7 @@
 // Возврат, после которого снова стало медленно, считается неудачным; после трёх неудач ступень больше не возвращаем.
 const SLOW = 0.034, FAST = 0.02, CALM = 10000
 export function pace(cap) {
-  const s = { scale: cap, fails: 0, drops: 0, calm: 0, rose: false }, one = Math.min(1, cap)
+  const s = { cap, scale: cap, fails: 0, drops: 0, calm: 0, rose: false }, one = Math.min(1, cap)
   // slow — сглаженная длина кадра в секундах; mirror — отражение рядом и включено; look, nooks — новый вид и тень в углах сейчас
   s.step = (slow, now, { mirror, look, nooks }) => {
     if (slow > SLOW) {
