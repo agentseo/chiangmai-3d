@@ -1,7 +1,7 @@
 // Модель движения: шаг 0,1 с для всех машин города. Только числовые массивы, без объектов на машину.
 // Следование — Intelligent Driver Model, перестроение — упрощённый MOBIL, перекрёсток — бронь пути: занят пересекающийся — ждём.
 // Ряды улицы: 0…L−1 обычные, L…2L−1 узкие, только для байков, между обычными: по ним просачиваются вперёд
-import { SPEED } from './net.js'
+import { SPEED, across as side, pointer, knee } from './net.js'
 import { lightOf, leftOf, YELLOW } from '../junctions.js'
 export const DT = 0.1, STRIDE = 6 // чисел на машину в снимке
 // Какая машина на месте i: доли соблюдаются на любом отрезке мест, и сцена знает ответ, не дожидаясь потока
@@ -10,9 +10,9 @@ const NEAR = 450 // ближе к зрителю машины не появля�
 export const KINDS = [['scooter', 1.9, 0.5], ['sedan', 4.3, 0.2], ['pickup', 5.3, 0.16], ['songthaew', 5.2, 0.1], ['tuktuk', 3, 0.04]] // длина как у моделей в life.js и доля; доли — допущение
 const LOOK = 60, INF = 1e6
 export function sim(net, zs, R, count, rnd) {
-  const { len, L, tail: END, wide, ptOff, pts, n: lanes, one, in: IN, out: OUT, halt, sig, inner, live, succOff, succ, from, turn, hitOff, hit, giveOff, give, rowOff, phases, k: cls } = net, N = count, F = (v = 0) => new Float32Array(N).fill(v), I = (v = 0) => new Int32Array(N).fill(v)
+  const { len, L, tail: END, wide, ptOff, pts, n: lanes, one, in: IN, out: OUT, halt, sig, inner, live, succOff, succ, from, turn, soft, clear: gone, enter, feedOff, feed, hitOff, hit, giveOff, give, rowOff, phases, k: cls } = net, N = count, F = (v = 0) => new Float32Array(N).fill(v), I = (v = 0) => new Int32Array(N).fill(v)
   const s = F(), v = F(), acc = F(), size = F(), eager = F(), want = I(), edge = I(-1), row = I(), conn = I(-1), hold = I(-1), past = I(-1), ahead = I(-1), behind = I(-1), zone = I(), kind = new Uint8Array(N), calm = F(), since = F(), wake = F(), shift = F(), born = F(), came = I(-1), side0 = F(), wob = F(), X = F(), Y = F(-999), Z = F(), yaw = F(), tilt = F(), spin = new Uint8Array(N), fresh = new Uint8Array(N)
-  const head = new Int32Array(rowOff[net.nE]).fill(-1), tail = new Int32Array(rowOff[net.nE]).fill(-1), busy = new Int16Array(net.nC), bound = new Float32Array(rowOff[net.nE]), slot = I(), slot0 = I(), beg = new Float32Array(net.nC).fill(-9), light = new Uint8Array(phases.length), left = new Float32Array(phases.length)
+  const head = new Int32Array(rowOff[net.nE]).fill(-1), tail = new Int32Array(rowOff[net.nE]).fill(-1), busy = new Int16Array(net.nC), bound = new Float32Array(rowOff[net.nE]), slot = I(), slot0 = I(), beg = new Float32Array(net.nC).fill(-9), light = new Uint8Array(phases.length), left = new Float32Array(phases.length), dawn = new Float32Array(net.nC).fill(-9), rear = new Int16Array(net.nC), stuck = new Float32Array(net.nC).fill(-9), crawl = F()
   const st = { t: 0, done: 0, active: 0, gone: 0, want: count, eye: null, jump: true }
   for (let i = 0; i < N; i++) { const j = kindOf(i); kind[i] = j; size[i] = KINDS[j][1]; eager[i] = 0.85 + rnd() * 0.3; calm[i] = 3 + rnd() * 4; wob[i] = j ? 0 : (rnd() - 0.5) * 0.12 }
   const cum = []; zs.reduce((a, z, i) => (cum[i] = a + z.w), 0); const pickZone = () => { const q = rnd() * cum.at(-1); let a = 0, b = cum.length - 1; while (a < b) { const m = (a + b) >> 1; cum[m] < q ? (a = m + 1) : (b = m) } return a }
@@ -25,9 +25,9 @@ export function sim(net, zs, R, count, rnd) {
   // hold — бронь перекрёстка впереди, past — того, из которого машина ещё не выехала целиком
   // Место за перекрёстком бронируем в том ряду, куда едем: slot — ряд брони hold, slot0 — ряд past
   const take = (i, c) => { hold[i] = c; busy[c]++; slot[i] = rowOff[succ[c]] + onto(c, row[i]); bound[slot[i]] += size[i] + 2 }, free = (c, i, l) => { busy[c]--; bound[l] = Math.max(0, bound[l] - size[i] - 2) }
-  const release = (i) => { if (hold[i] >= 0) free(hold[i], i, slot[i]); hold[i] = -1 }, clear = (i) => { if (past[i] >= 0) free(past[i], i, slot0[i]); past[i] = -1 }
+  const release = (i) => { if (hold[i] >= 0) free(hold[i], i, slot[i]); hold[i] = -1 }, clear = (i) => { if (past[i] >= 0) free(past[i], i, slot0[i]), rear[past[i]]--; past[i] = -1 }
   // Место машины поперёк улицы: номер ряда (дробный при перестроении, у байков между рядами +0,42) → доля полуширины влево от оси
-  const lat = (e, r) => (r >= L[e] ? r - L[e] + 0.42 : r), across = (e, q) => (lanes[e] < 2 && !one[e] ? 0.4 - 0.6 * q : 1 - (2 * q + 1) / lanes[e]) * 0.96
+  const lat = (e, r) => (r >= L[e] ? r - L[e] + 0.42 : r), across = (e, q) => side(lanes[e], one[e], q)
   const far = (e, at) => { if (!st.eye) return true; const p = ptOff[e] * 4; return Math.hypot(pts[p] - st.eye[0], pts[p + 1] - st.eye[1]) > NEAR + at }
   const trip = (i) => { let q = pickZone(); if (q === zone[i]) q = (q + 1) % zs.length; zone[i] = q; route(i) }
   const spawn = (i) => {
@@ -66,6 +66,28 @@ export function sim(net, zs, R, count, rnd) {
     }
     return true
   }
+  // ── Правый поворот навстречу зелёному ── хватит ли просвета, чтобы увести хвост с пути встречных
+  const TOP = 1.15, chain = new Int32Array(4)
+  // Едет ли машина, стоящая на улице chain[n], по всей цепочке до встречного пути chain[0]
+  const comes = (a, n) => { if (conn[a] !== chain[n]) return false; const z = R.next[zone[a]]; while (n--) { const e = from[chain[n]]; if (z[e] === 255 || succOff[e] + z[e] !== chain[n]) return false } return true }
+  // base — метров от начала улицы chain[n] до места пересечения, T — сколько секунд нужно, live — считать только тех, кто на ходу
+  const met = (n, base, T, live) => {
+    const f = from[chain[n]], g = sig[f], bar = len[f] - halt[f], vm = SPEED[cls[f]] * TOP
+    for (let l = rowOff[f]; l < rowOff[f + 1]; l++) for (let a = head[l]; a >= 0; a = behind[a]) {
+      const D = base - s[a] - size[a] / 2; if (D > vm * T) break; if ((live && v[a] < 4) || !comes(a, n)) continue
+      const u = v[a], w = Math.max(u, SPEED[cls[f]] * eager[a]), q = kind[a] ? 1.6 : 2.4, da = (w * w - u * u) / (2 * q); const t = D <= 0 ? 0 : D < da ? (Math.sqrt(u * u + 2 * q * D) - u) / q : (w - u) / q + (D - da) / w
+      if (g >= 0 && s[a] + size[a] / 2 < bar && (!light[g] || (light[g] < 2 && u < 4))) continue // перед красным и так тормозит, а включат зелёный — подождёт (dawn)
+      if (t < T) return true
+    }
+    if (n < 3 && !(g >= 0 && !light[g]) && base < 17 * TOP * T) for (let q = feedOff[f]; q < feedOff[f + 1]; q++) { const c = feed[q]; chain[n + 1] = c; if (met(n + 1, base + len[from[c]], T, live)) return true }
+    return false
+  }
+  const meets = (i, q) => {
+    const o = hit[q], u = v[i], a = kind[i] ? 1.6 : 2.4, D = len[edge[i]] + gone[q] - s[i] + size[i] / 2, da = Math.max(0, 16 - u * u) / (2 * a)
+    const T = (u >= 4 ? D / 4 : D < da ? (Math.sqrt(u * u + 2 * a * D) - u) / a : (4 - u) / a + (D - da) / 4) * 1.05 + (soft[q] === 3 ? 3.5 : 1) // на повороте не быстрее 4 м/с; у обычной брони (3) встречный должен успеть увидеть, что путь свободен
+    chain[0] = o; if (met(0, len[from[o]] + enter[q], T, soft[q] === 3)) return true
+    if (!light[sig[from[o]]]) dawn[conn[i]] = st.t + T; return false
+  }
   // Пускает ли перекрёсток: свет, место за ним, занятые пути, кому уступить
   const allowed = (i, c, d) => {
     const e = edge[i], g = sig[e]
@@ -76,9 +98,11 @@ export function sim(net, zs, R, count, rnd) {
     // Кто-то ждёт просвета почти минуту — едущие по главной его впускают, если успевают спокойно затормозить
     const asks = since[i] > 45; if (g < 0 && !asks && v[i] * v[i] < 5 * d) for (let q = hitOff[c]; q < hitOff[c + 1]; q++) if (beg[hit[q]] > st.t) return false
     if (asks) beg[c] = st.t + 0.6
-    for (let q = hitOff[c]; q < hitOff[c + 1]; q++) if (busy[hit[q]] > 0) return false
+    // Встречные вместе: правый поворот ищет просвет, прямой на ходу едет — его время уже учли. Ждёт, только если поворачивающий застрял, начал до нашего зелёного или сам ещё стоит
+    for (let q = hitOff[c]; q < hitOff[c + 1]; q++) { const o = hit[q], w = soft[q]; if (!w || w === 3 ? busy[o] > 0 : w === 1 ? stuck[o] > st.t - 0.3 || ((v[i] < 4 || dawn[o] > st.t) && busy[o] > 0) : rear[o] > 0) return false }
     // Полосы сходятся: в один ряд заезжаем по одному. Пока сосед ещё трогается, ждём за линией
     { const to = onto(c, row[i]), m = L[e]; for (let r = row[i] < m ? 0 : m; r < (row[i] < m ? m : 2 * m); r++) if (r !== row[i] && onto(c, r) === to) for (let a = head[rowOff[e] + r], n = 0; a >= 0 && n < 3; a = behind[a], n++) { if (hold[a] === c && v[a] < 4) return false; if (!n && conn[a] === c && hold[a] < 0 && v[a] < 0.3 && since[a] > since[i] + 8 && room(a)) return false /* кто ждёт дольше и может ехать, тот первый */ } }
+    for (let q = hitOff[c]; q < hitOff[c + 1]; q++) if (soft[q] > 1 && meets(i, q)) return false
     if (since[i] > calm[i]) return true // долго ждал при пустом перекрёстке — поехал: иначе четверо равных стояли бы вечно
     for (let q = giveOff[c]; q < giveOff[c + 1]; q++) { const o = give[q], f = from[o]; if (sig[f] >= 0 && !light[sig[f]]) continue; for (let l = rowOff[f]; l < rowOff[f] + L[f]; l++) { const a = head[l]; if (a >= 0 && conn[a] === o && v[a] > 0.5 && len[f] - halt[f] - s[a] < v[a] * 3.5) return false } }
     return true
@@ -146,22 +170,18 @@ export function sim(net, zs, R, count, rnd) {
         const c = conn[i]; const L1 = len[e] - END[e], on = land(c); if (c < 0) { s[i] = L1 - 0.01; v[i] = 0; break }
         // Два ряда сливаются в один: кто въехал вторым, ждёт на краю, а не встаёт в чужой кузов
         { const q = tail[rowOff[succ[c]] + onto(c, row[i])]; if (q >= 0 && q !== i && s[q] - (size[q] + size[i]) / 2 < s[i] - L1 + on) { s[i] = L1 - 0.01; v[i] = Math.min(v[i], v[q]); break } } R.time[e] += (Math.min(600, t - born[i]) - R.time[e]) * 0.08; born[i] = t
-        const r = onto(c, row[i]), rest = s[i] - L1 + on; side0[i] = across(e, lat(e, row[i]) - shift[i]) + wob[i]; shift[i] = 0; if (END[e] > 0) (spin[i] = 1), (came[i] = -1); else came[i] = c; drop(i); clear(i); if (hold[i] === c) (past[i] = c), (slot0[i] = slot[i]), (hold[i] = -1); else release(i); e = succ[c]; s[i] = rest; put(i, e, r); route(i)
+        const r = onto(c, row[i]), rest = s[i] - L1 + on; side0[i] = across(e, lat(e, row[i]) - shift[i]) + wob[i]; shift[i] = 0; if (END[e] > 0) (spin[i] = 1), (came[i] = -1); else came[i] = c; drop(i); clear(i); if (hold[i] === c) (past[i] = c), rear[c]++, (slot0[i] = slot[i]), (hold[i] = -1); else release(i); e = succ[c]; s[i] = rest; put(i, e, r); route(i)
         // Приехали: цель — одна из улиц зоны
         let end = false; const q = zs[zone[i]].ends; for (let j = 0; j < q.length; j++) if (q[j] === e) end = true; if (end) { st.done++; if (st.active > st.want && far(e, rest)) { leave(i, 1 + rnd() * 5); break } trip(i) }
       }
     }
+    // Застрял за линией или хвостом в узле: встречные это видят
+    for (let i = 0; i < N; i++) { const e = edge[i]; if (e < 0 || v[i] >= 1) { crawl[i] = 0; continue } crawl[i] += DT; if (crawl[i] <= 1) continue; if (past[i] >= 0) stuck[past[i]] = t; if (hold[i] >= 0 && len[e] - s[i] - halt[e] - size[i] / 2 <= 0) stuck[hold[i]] = t }
     st.jump = false; for (let i = 0; i < N; i++) if (edge[i] >= 0) pose(i, DT)
     R.work(budget)
   }
   // ── Место кузова ──
-  // Точка улицы: at метров от начала, side — доля полуширины влево от хода
-  const A = new Float64Array(6), B = new Float64Array(6)
-  const point = (e, at, side, o) => {
-    let p = ptOff[e]; const z = ptOff[e + 1] - 2; while (p < z && pts[p * 4 + 7] < at) p++
-    const a = p * 4, l = pts[a + 7] - pts[a + 3] || 1, k = (at - pts[a + 3]) / l, dx = (pts[a + 4] - pts[a]) / l, dz = (pts[a + 5] - pts[a + 1]) / l, w = side * (wide[p] + (wide[p + 1] - wide[p]) * Math.max(0, Math.min(1, k)))
-    o[0] = pts[a] + dx * l * k + dz * w; o[1] = pts[a + 1] + dz * l * k - dx * w; o[2] = dx; o[3] = dz; o[4] = pts[a + 2] + (pts[a + 6] - pts[a + 2]) * k; o[5] = (pts[a + 6] - pts[a + 2]) / l
-  }
+  const A = new Float64Array(6), B = new Float64Array(6), M = new Float64Array(2), point = pointer(ptOff, pts, wide)
   const pose = (i, DT) => {
     const e = edge[i], c = conn[i], out = c >= 0 && !END[e] && s[i] > len[e] - OUT[e]; if (came[i] >= 0 && s[i] >= IN[e]) came[i] = -1
     const mine = across(e, lat(e, row[i]) - shift[i]) + wob[i]; point(e, s[i], spin[i] ? 0 : mine, B); let x = B[0], z = B[1], w = Math.atan2(B[2], B[3]), quick = 7; const y = B[4], up = B[5], along = w
@@ -170,7 +190,7 @@ export function sim(net, zs, R, count, rnd) {
       const q = out ? c : came[i], f = from[q], g = succ[q], span = OUT[f] + IN[g]
       if (span > 1) {
         point(f, len[f] - OUT[f], out ? mine : side0[i], A); point(g, IN[g], out ? across(g, lat(g, onto(q, row[i]))) + wob[i] : mine, B)
-        const D = A[2] * B[3] - A[3] * B[2], ex = B[0] - A[0], ez = B[1] - A[1]; let cx = (A[0] + B[0]) / 2, cz = (A[1] + B[1]) / 2; if (Math.abs(D) > 0.17) { const u = (ex * B[3] - ez * B[2]) / D, m = (ex * A[3] - ez * A[2]) / D; if (u > 0 && m < 0 && u < 60) (cx = A[0] + A[2] * u), (cz = A[1] + A[3] * u) }
+        knee(A, B, M); const cx = M[0], cz = M[1]
         const k = Math.max(0, Math.min(1, (out ? s[i] - (len[f] - OUT[f]) : OUT[f] + s[i]) / span)), h = 1 - k, tx = h * (cx - A[0]) + k * (B[0] - cx), tz = h * (cz - A[1]) + k * (B[1] - cz)
         x = h * h * A[0] + 2 * h * k * cx + k * k * B[0]; z = h * h * A[1] + 2 * h * k * cz + k * k * B[1]; if (Math.hypot(tx, tz) > 0.01) w = Math.atan2(tx, tz); quick = 14
       }
@@ -185,6 +205,6 @@ export function sim(net, zs, R, count, rnd) {
   // Сколько машин нужно в городе. now — сразу, на глазах: сменился час
   const crowd = (n, now) => { st.want = Math.min(N, n); if (!now) return; st.jump = true; for (let i = N - 1; i >= 0 && st.active > st.want; i--) if (edge[i] >= 0) leave(i, 0) }
   // Переставить часы, не проживая этого времени: никто не «ехал» эти минуты, иначе вся сеть разом сочла бы свои улицы забитыми
-  const skip = (to) => { const d = to - st.t; st.t = to; for (let i = 0; i < N; i++) { born[i] += d; wake[i] += d } for (let c = 0; c < beg.length; c++) beg[c] += d }
+  const skip = (to) => { const d = to - st.t; st.t = to; for (let i = 0; i < N; i++) { born[i] += d; wake[i] += d } for (let c = 0; c < beg.length; c++) { beg[c] += d; stuck[c] += d; dawn[c] += d } }
   return { step, place, crowd, skip, born, X, Y, Z, yaw, tilt, st, light, s, v, edge, row, kind, size, since, hold, past, ahead, behind, head, tail, busy, bound, conn, count: N, live }
 }

@@ -14,7 +14,7 @@ The original idea was a **traffic model of Chiang Mai**: take the real street ne
 |---|---|
 | Street network, lanes, 70 signalled junctions, 34 signalled pedestrian crossings | done, from OpenStreetMap |
 | Traffic model: up to 6,000 vehicles in the city, routes, queues, lane changes, scooters filtering between lanes | works, in a background thread (`src/traffic/`) |
-| Opposing green with yielding right turns | in progress |
+| Opposing green with yielding right turns | works at 25 simple junctions; the 35 with a median still take turns |
 | Demand matched to measured city speeds | planned |
 | Changing the signals yourself and seeing the queues change | planned |
 | **Camera analysis**: vehicle counts from traffic cameras as input to the model | **not started, help wanted** |

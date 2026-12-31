@@ -4,6 +4,10 @@ export const ZEBRA = 1, WALK = 3, LINE = ZEBRA + WALK + 1, HALT = LINE + 0.9 // 
 import { JUNCTIONS, CROSSINGS } from './signals-list.js'
 // Программа — наше допущение: настоящих программ светофоров в открытых данных нет. Секунды зелёного по классу самой крупной улицы фазы, потом жёлтый и общая красная пауза, пока перекрёсток пустеет
 export const GREEN = [25, 25, 20, 16, 12, 12], YELLOW = 3
+// Встречные вместе: столько секунд каждая сторона едет одна — первая до зелёного второй, вторая после жёлтого первой. В это время свободен её правый поворот
+export const OWN = 9
+// Поворот по углу между улицами: −1 налево, 1 направо, 0 прямо
+export const bendOf = (dot, cross) => (dot > 0.8 ? 0 : cross < 0 ? -1 : 1)
 export const armKey = (node, next) => node + '|' + next
 // Пешеходный переход посреди улицы: узел улицы, от которого отсчитываем край, и дальняя стоп-линия без зебры
 const NEAR = 0.5, SHORT = 1, dm = (v) => Math.round(v[0] * 10) + ',' + Math.round(v[1] * 10), PED = new Map(CROSSINGS.flatMap((c) => c.nodes.map((v) => [dm(v), c])))
@@ -53,11 +57,15 @@ export function junctions(roads, points) {
     // Въезд слишком короткий, чтобы встать перед ним: узел за ним тоже часть перекрёстка, стоп-линия уходит дальше
     for (let go = true; go; ) { go = false; for (const a of outer()) if (a.comes && !fits(a) && !mine.has(a.far)) { const f = nodes.get(a.far); if (!f || Math.hypot(f[0].x - mx, f[0].z - mz) > 110) continue; const o = owner.get(a.far); if (o && o !== set) { gone.add(o); for (const q of o) mine.add(q.node), owner.set(q.node, set) } mine.add(a.far); owner.set(a.far, set); go = true } }
     const all = outer().filter(fits), go = all.filter((a) => a.comes); if (go.length < 2) continue
-    // Вместе едут только подъезды одного направления из разных узлов, если их пути через перекрёсток нигде не сходятся. Встречные — по очереди
+    // Вместе едут подъезды одного направления из разных узлов, если их пути через перекрёсток нигде не сходятся
     const exits = outer().filter((a) => !a.one || !a.comes), ways = new Map(go.map((a) => [a, paths(a, exits)])), phases = []; for (const a of go.sort((p, q) => Math.atan2(p.dx, p.dz) - Math.atan2(q.dx, q.dz))) { const f = phases.find((g) => g.every((b) => b.node !== a.node && b.dx * a.dx + b.dz * a.dz > 0.85 && !meet(ways.get(a), ways.get(b)))); f ? f.push(a) : phases.push([a]) } if (phases.length < 2) continue
-    const pause = Math.min(7, 1 + 0.08 * Math.max(...go.map((a) => Math.hypot(a.x - mx, a.z - mz)))), secs = phases.map((f) => GREEN[Math.min(...f.map((a) => a.k))]), cycle = secs.reduce((s, v) => s + v + YELLOW + pause, 0), shift = Math.abs(Math.round(set[0].x * 7 + set[0].z * 13)) % Math.round(cycle), group = { x: set.reduce((s, q) => s + q.x, 0) / set.length, z: set.reduce((s, q) => s + q.z, 0) / set.length, n: phases.length, cycle, shift, arms: go, mine, outer: outer() }; groups.push(group)
+    // и встречные на перекрёстке из одного узла, если сходятся только пути с правым поворотом: он уступает (sim.js)
+    const own = (a) => ways.get(a).filter((l) => l.bend < 1), mates = new Map(); if (mine.size === 1 && phases.length > 2) for (const [a, ...x] of phases) for (const [b, ...y] of phases) if (a !== b && !x.length && !y.length && !mates.has(a) && !mates.has(b) && a.dx * b.dx + a.dz * b.dz < -0.85 && !meet(own(a), own(b))) mates.set(a, b).set(b, a)
+    const pause = Math.min(7, 1 + 0.08 * Math.max(...go.map((a) => Math.hypot(a.x - mx, a.z - mz)))), plan = []; let cycle = 0; for (const f of phases) { if (plan.some((w) => w.f === f)) continue; const b = mates.get(f[0]), C = GREEN[Math.min(...f.map((a) => a.k), b ? b.k : 9)]; if (!b) { plan.push({ f, at: cycle, len: C }); cycle += C + YELLOW + pause; continue }
+      const g = phases.find((q) => q[0] === b), [p, q] = b.k < f[0].k ? [g, f] : [f, g]; plan.push({ f: p, at: cycle, len: OWN + C }, { f: q, at: cycle + OWN, len: C + YELLOW + OWN }); cycle += 2 * OWN + C + 2 * YELLOW + pause }
+    const shift = Math.abs(Math.round(set[0].x * 7 + set[0].z * 13)) % Math.round(cycle), group = { x: set.reduce((s, q) => s + q.x, 0) / set.length, z: set.reduce((s, q) => s + q.z, 0) / set.length, n: phases.length, cycle, shift, arms: go, mine, outer: outer(), mates }; groups.push(group)
     for (const a of all) Object.assign(stop.get(a.key), { sig: 1, line: a.comes ? 1 : 0 })
-    phases.forEach((f, i) => f.forEach((a) => { const w = { i, cycle, shift, at: secs.slice(0, i).reduce((s, v) => s + v + YELLOW + pause, 0), len: secs[i] }; stop.get(a.key).phase = w; a.phase = w
+    plan.forEach(({ f, at, len }, i) => f.forEach((a) => { const w = { i, cycle, shift, at, len }; stop.get(a.key).phase = w; stop.get(a.key).mate = mates.get(a)?.key; a.phase = w
       pole(a, a.edge + LINE, w) }))
   }
   // ── Пешеходные светофоры ── две фазы: едут машины, потом идут люди. Зебра одна, её рисует более длинный подъезд; на коротком только стоп-линия
@@ -89,7 +97,7 @@ function paths(a, exits) {
     for (const left of d > 0.8 ? [true, false] : [w < 0]) {
       const p = a.spot(a.edge, rowAt(a, false, left)), e = b.spot(b.edge, rowAt(b, true, left)), ex = e[0] - p[0], ez = e[1] - p[1], u = Math.abs(w) > 0.17 ? (ex * b.dz - ez * b.dx) / w : -1, v = Math.abs(w) > 0.17 ? (ex * iz - ez * ix) / w : 1, bent = u > 0 && u < 60 && v < 0, cx = bent ? p[0] + ix * u : (p[0] + e[0]) / 2, cz = bent ? p[1] + iz * u : (p[1] + e[1]) / 2, line = []
       const m = Math.max(20, Math.ceil(Math.hypot(cx - p[0], cz - p[1]) + Math.hypot(e[0] - cx, e[1] - cz))); for (let i = 0; i <= m; i++) { const k = i / m, s = 1 - k; line.push([s * s * p[0] + 2 * s * k * cx + k * k * e[0], s * s * p[1] + 2 * s * k * cz + k * k * e[1]]) }
-      l.push(line)
+      line.bend = bendOf(d, w); l.push(line)
     }
   }
   return l
