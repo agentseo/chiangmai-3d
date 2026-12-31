@@ -33,7 +33,7 @@ export function remote(city, all, want, start) {
   function frame(dt, t, eye) {
     if (!me.ready || me.failed) return; while (q.length > 2 && q[1].t <= t) drop()
     if (q.length > 1 && q[1].t - q[0].t > 2) drop() // часы переставлены: между такими снимками не едем, ждём следующий
-    if (!asked && (!q.length || q.at(-1).t < t + 0.12)) { asked = true; w.postMessage({ t, eye: [eye.x, eye.z], ...next }); next = null }
+    if (!asked && (q.length < 2 || q.at(-1).t < t + 0.12)) { asked = true; w.postMessage({ t, eye: [eye.x, eye.z], ...next }); next = null }
     if (q.length < 2) return; const A = q[0].cars, B = q[1].cars, k = Math.max(0, Math.min(1, (t - q[0].t) / (q[1].t - q[0].t || 1)))
     for (let i = 0, j = 0; i < all.length; i++, j += STRIDE) {
       const c = all[i]; if (B[j + 1] < -900) { c.y = -999; continue } const dx = B[j] - A[j], dz = B[j + 2] - A[j + 2], n = A[j + 1] < -900 || dx * dx + dz * dz > 196 ? 1 : k // появилась или переставлена — сразу на место
